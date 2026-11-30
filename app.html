@@ -49,6 +49,10 @@ header{background:var(--verde);padding:0 28px;display:flex;align-items:center;ga
 .page-h h1{font-family:'Syne',sans-serif;font-weight:800;font-size:30px;color:var(--verde);line-height:1.1;}
 .page-h p{color:var(--cinza);margin-top:5px;font-size:14px;}
 .req{color:var(--marrom);}
+.auto-falta{border:2px solid var(--erro) !important;background:#fdecea !important;box-shadow:0 0 0 3px rgba(192,57,43,.14) !important;}
+.auto-falta:focus{background:#fff !important;box-shadow:0 0 0 3px rgba(192,57,43,.28) !important;}
+@keyframes autoFaltaPulse{0%{box-shadow:0 0 0 0 rgba(192,57,43,.35);}100%{box-shadow:0 0 0 7px rgba(192,57,43,0);}}
+.auto-falta{animation:autoFaltaPulse .9s ease-out 2;}
 
 /* CARD / SECTIONS */
 .card{background:var(--branco);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;}
@@ -677,7 +681,7 @@ function anexoNome(path){ const s=String(path).split('/').pop(); return s.length
 function isImgUrl(u){ return /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i.test(u); }
 function anexoDrop(ev){ ev.preventDefault(); const box=ev.currentTarget; box.classList.remove('drag-over'); const fs=ev.dataTransfer&&ev.dataTransfer.files; if(!fs||!fs.length)return; const input=box.querySelector('input[type=file]'); try{const dt=new DataTransfer(); for(const f of fs) dt.items.add(f); input.files=dt.files;}catch(e){} input.dispatchEvent(new Event('change',{bubbles:true})); }
 function boletoSelecionado(input){ const fs=[...input.files]; addFiles('boleto', input.files); input.value=''; autoLerBoleto(fs); }
-function anexoSelecionado(input){ addFiles('nf', input.files); input.value=''; }
+function anexoSelecionado(input){ const fs=[...input.files]; addFiles('nf', input.files); input.value=''; if(typeof autoLerNf==='function') autoLerNf(fs); }
 function addFiles(kind, fileList){
   const pend=kind==='boleto'?pendingBoletos:pendingNfs, keep=kind==='boleto'?keepBoletos:keepNfs;
   let room=5-(pend.length+keep.length);
@@ -687,6 +691,7 @@ function addFiles(kind, fileList){
 function removeAnexo(kind,which,i){
   const arr = which==='keep' ? (kind==='boleto'?keepBoletos:keepNfs) : (kind==='boleto'?pendingBoletos:pendingNfs);
   arr.splice(i,1); renderChips(kind);
+  if(typeof _posRemocaoAnexo==='function') _posRemocaoAnexo(kind);
 }
 function chipItem(kind,which,i,nome){
   return `<div class="anexo-item"><span class="ai-nome">📎 ${esc(nome.length>26?nome.slice(0,24)+'…':nome)}</span>
@@ -812,6 +817,7 @@ function setStatus(s){
   $('f_pagamento').disabled = !pago;
   $('f_conta').disabled = !pago;
   if(pago && !$('f_pagamento').value) $('f_pagamento').value = new Date().toISOString().slice(0,10);
+  if(typeof marcarCamposDoc==='function') marcarCamposDoc();
 }
 
 /* ===================== FORNECEDOR autocomplete ===================== */
@@ -1356,6 +1362,7 @@ function limparForm(){
   cbLimpar();
   if($('f_boleto'))$('f_boleto').value=''; if($('f_anexo'))$('f_anexo').value=''; renderChips('boleto'); renderChips('nf');
   if($('parcelas-editor')){$('parcelas-editor').style.display='none'; $('parcelas-rows').innerHTML='';} if($('parc-soma'))$('parc-soma').textContent='';
+  if(typeof limparMarcasDoc==='function') limparMarcasDoc();
   setStatus('A_PAGAR'); $('btnSalvar').textContent='✓ Salvar lançamento';
 }
 
@@ -1365,6 +1372,7 @@ const CDN_PDF=['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.j
 const CDN_PDFW=['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js','https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'];
 const CDN_ZX=['https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js','https://cdnjs.cloudflare.com/ajax/libs/zxing-library/0.21.3/umd/index.min.js'];
 const CDN_BAR=['https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js','https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js'];
+const CDN_TESS=['https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js'];
 
 function cbDigits(s){ return String(s==null?'':s).replace(/\D/g,''); }
 function cbMod10(num){ let sum=0,w=2; for(let i=num.length-1;i>=0;i--){ let n=(+num[i])*w; if(n>9)n=(n-10)+1; sum+=n; w=w===2?1:2; } return (10-(sum%10))%10; }
@@ -1534,6 +1542,8 @@ async function autoLerBoleto(files){
     const linhas=await lerCodigosDeArquivo(f);
     if(!linhas.length){ cbManualUI('Não consegui ler o código automaticamente (boleto ruim?). Cole a linha digitável:'); return; }
     cbParcelas=cbOrdena(linhas); cbIdx=cbEscolherParcela(cbParcelas); pendingCodigoBarras=cbParcelas[cbIdx].linha; renderCbPreview();
+    if(ehPdf(f)){ try{ _ultBoletoBenef=boletoBeneficiario(await pdfLinhasPorPosicao(f)); }catch(_){} }
+    if(typeof aplicarBoletoNoForm==='function') aplicarBoletoNoForm();
   }catch(e){ cbManualUI('Leitura automática indisponível (sem internet?). Cole a linha digitável:'); }
 }
 
@@ -1574,8 +1584,167 @@ function renderCbPreview(){
     </div>`;
   desenharBarcode('cb-svg-form', pendingCodigoBarras);
 }
-function cbPick(i){ cbIdx=+i; pendingCodigoBarras=cbParcelas[cbIdx].linha; renderCbPreview(); }
+function cbPick(i){ cbIdx=+i; pendingCodigoBarras=cbParcelas[cbIdx].linha; renderCbPreview(); if(typeof aplicarBoletoNoForm==='function') aplicarBoletoNoForm(); }
 function cbLimpar(){ pendingCodigoBarras=''; cbParcelas=[]; cbIdx=0; const b=$('cb-preview'); if(b){ b.style.display='none'; b.innerHTML=''; } }
+
+/* ===================== LEITURA AUTOMÁTICA NF/BOLETO + DESTAQUE ===================== */
+var _docLido = false;
+var _ultBoletoBenef = null;
+var _autoCampos = {};
+var CAMPOS_DOC   = ['f_fornecedor','f_cnpj','f_documento','f_data_doc','f_vencimento','f_valor','f_historico'];
+var CAMPOS_OBRIG = ['f_tipo','f_placa'];
+
+function brToISO(s){ var m=String(s||'').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3]+'-'+m[2]+'-'+m[1] : ''; }
+function dataUTCiso(d){ if(!d) return ''; var p=function(n){return String(n).padStart(2,'0');}; return d.getUTCFullYear()+'-'+p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate()); }
+function setCampoDoc(id, valor, fonte){ if(valor==null||valor==='') return false; var el=document.getElementById(id); if(!el) return false; el.value=valor; if(fonte) _autoCampos[id]={fonte:fonte, valor:String(valor)}; return true; }
+
+async function pdfLinhasPorPosicao(file){
+  var lib=await ensurePdfjs(); var buf=await file.arrayBuffer();
+  var doc=await lib.getDocument({data:buf}).promise; var paginas=[];
+  for(var p=1;p<=doc.numPages;p++){
+    var page=await doc.getPage(p); var tc=await page.getTextContent(); var L={};
+    tc.items.forEach(function(it){ var y=Math.round(it.transform[5]); (L[y]=L[y]||[]).push({x:it.transform[4],s:it.str}); });
+    paginas.push(Object.keys(L).map(Number).sort(function(a,b){return b-a;})
+      .map(function(y){ return L[y].sort(function(a,b){return a.x-b.x;}).map(function(o){return o.s;}).join(' ').replace(/\s+/g,' ').trim(); })
+      .filter(function(l){return l;}).join('\n'));
+  }
+  return paginas.join('\n');
+}
+
+function nfEmitente(t){
+  var lines=t.split('\n'), m;
+  if(m=t.match(/RECEBEMOS DE\s+(.+?)\s+OS PRODUTOS/i)) return m[1].split(/\s*,|\s+CPF|\s+CNPJ/i)[0].replace(/\s+/g,' ').trim();
+  var LABELS=/^(DANFE|DOCUMENTO AUXILIAR|NOTA FISCAL|CONTROLE DO FISCO|CHAVE DE ACESSO|NATUREZA|PROTOCOLO|N[º°\.]|S[ÉE]RIE|FOLHA|ENTRADA|SA[ÍI]DA|RECEBEMOS|DATA|EMISS|IDENTIFICA|INSCRI|DESTINAT|REMETENTE|VENDEDOR|SAC\b|www\.|FONE)/i;
+  var ENDER=/^(AV |AVENIDA|R |RUA|ROD|RODOVIA|PR[AÇ]|TRAV|FAZ|QD|LT|BR[- ]|ESTR)/i;
+  function ehNome(s){ if(!s) return false; if(LABELS.test(s)||ENDER.test(s)) return false; if(/^[\d\s.\/:-]+$/.test(s)) return false; var l=(s.match(/[A-Za-zÀ-Ú]/g)||[]).length; return l>=5 && s.length<=70; }
+  var idx=lines.findIndex(function(l){return /NOTA FISCAL ELETR/i.test(l);});
+  if(idx>=0){ for(var i=idx+1;i<Math.min(idx+4,lines.length);i++){ if(ehNome(lines[i])) return lines[i].trim(); } }
+  var SUF=/(LTDA|\bME\b|EPP|EIRELI|S\/?A\b|S\.A|COOP|COM[EÉ]RCIO|IND[UÚ]STRIA|AGRO|DISTRIBUI|\bCIA\b|COMERCIAL)/i;
+  for(var j=0;j<Math.min(14,lines.length);j++){ if(ehNome(lines[j]) && SUF.test(lines[j])) return lines[j].trim(); }
+  return '';
+}
+function nfNumeroPorChave(t, cnpj){
+  var cn=(cnpj||'').replace(/\D/g,''); if(cn.length!==14) return '';
+  var runs=t.match(/(?:\d[\s.]*){40,}/g)||[];
+  for(var k=0;k<runs.length;k++){ var d=runs[k].replace(/\D/g,''); var i=d.indexOf(cn); if(i>=0 && d.length>=i+28){ var nnf=d.slice(i+19,i+28); if(/^\d{9}$/.test(nnf)) return String(parseInt(nnf,10)); } }
+  return '';
+}
+function nfResumoProdutos(t){
+  var lines=t.split('\n'); var itens=[];
+  var reA=/^(\S+)\s+(.+?)\s+(\d{8})\s+\d{2,3}\s+\d{3,4}\s+([A-Z]{1,3})\s+([\d.]+,\d+)/;
+  lines.forEach(function(l){ var m=l.match(reA); if(!m) return; itens.push({ desc:m[2], q:Math.round(parseFloat(m[5].replace(/\./g,'').replace(',','.')))||1 }); });
+  if(!itens.length){
+    var reB=/^CST[.\s]*\d+\s+([\d.]+,\d+)\s/;
+    for(var i=0;i<lines.length;i++){ var m=lines[i].match(reB); if(!m) continue; var desc=lines[i+1]||''; if(!desc || /^(CST|CFOP|IS[.\s]|\[)/i.test(desc)) continue; itens.push({ desc:desc, q:Math.round(parseFloat(m[1].replace(/\./g,'').replace(',','.')))||1 }); }
+  }
+  if(!itens.length) return '';
+  var mapa={}, ordem=[];
+  itens.forEach(function(it){ var desc=String(it.desc).replace(/^\d+\s*/,'').replace(/["\[\]]/g,'').replace(/ - /g,' ').replace(/\s*-\s*$/,'').replace(/\s+/g,' ').trim(); if(!desc) return; var k=desc.toUpperCase(); if(!mapa[k]){ mapa[k]={desc:desc,q:0}; ordem.push(k); } mapa[k].q+=it.q; });
+  var partes=ordem.map(function(k){ var a=mapa[k]; return (a.q>1?a.q+'× ':'')+a.desc; });
+  var LIM=10, txt=partes.slice(0,LIM).join('; '); if(partes.length>LIM) txt+='; +'+(partes.length-LIM)+' itens';
+  return txt;
+}
+function nfParse(t){
+  var o={}, m;
+  o.forn = nfEmitente(t);
+  if(m=t.match(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})\b/)) o.cnpj=m[1];
+  o.ndoc = nfNumeroPorChave(t, o.cnpj);
+  if(!o.ndoc && (m=t.match(/N[º°.]\s*([\d][\d.]{3,})/))) o.ndoc=String(parseInt(m[1].replace(/\D/g,''),10));
+  if(m=t.match(/EMISS[ÃA]O[^\d]*(\d{2})[\/.](\d{2})[\/.](\d{4})/i)) o.ddoc=m[1]+'/'+m[2]+'/'+m[3];
+  else if(m=t.match(/\b(\d{2})[\/.](\d{2})[\/.](\d{4})\b/)) o.ddoc=m[1]+'/'+m[2]+'/'+m[3];
+  o.hist=nfResumoProdutos(t);
+  return o;
+}
+
+async function ensureTesseract(){ if(window.Tesseract) return window.Tesseract; await loadFirst(CDN_TESS); return window.Tesseract; }
+async function ocrNf(file){
+  toast('🔍 Lendo nota escaneada (OCR)… pode levar alguns segundos');
+  try{
+    var Tess=await ensureTesseract();
+    if(ehImagem(file)){ var ri=await Tess.recognize(file,'por'); return (ri&&ri.data&&ri.data.text)||''; }
+    var lib=await ensurePdfjs(); var buf=await file.arrayBuffer();
+    var doc=await lib.getDocument({data:buf}).promise; var texto='';
+    var nP=Math.min(doc.numPages,2);
+    for(var p=1;p<=nP;p++){
+      var page=await doc.getPage(p); var base=page.getViewport({scale:1});
+      var scale=Math.min(3, Math.max(2, 2000/base.width)); var vp=page.getViewport({scale:scale});
+      var c=document.createElement('canvas'); c.width=Math.floor(vp.width); c.height=Math.floor(vp.height);
+      await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+      var r=await Tess.recognize(c,'por'); texto+=((r&&r.data&&r.data.text)||'')+'\n';
+      c.width=c.height=0;
+    }
+    return texto;
+  }catch(e){ toast('Não consegui fazer OCR da nota (sem internet?).',true); return ''; }
+}
+
+async function autoLerNf(files){
+  var arr=[].slice.call(files);
+  var f=arr.find(function(x){ return ehPdf(x); }) || arr.find(function(x){ return ehImagem(x); });
+  if(!f) return;
+  try{
+    var t='', viaOCR=false;
+    if(ehPdf(f)) t=await pdfLinhasPorPosicao(f);
+    if(t.replace(/\s/g,'').length < 40){ t=await ocrNf(f); viaOCR=true; }
+    if(!t || t.replace(/\s/g,'').length < 10) return;
+    var nf=nfParse(t);
+    if(nf.forn) setCampoDoc('f_fornecedor', nf.forn, 'nf');
+    if(nf.cnpj) setCampoDoc('f_cnpj', nf.cnpj, 'nf');
+    if(nf.ndoc) setCampoDoc('f_documento', nf.ndoc, 'nf');
+    if(nf.ddoc) setCampoDoc('f_data_doc', brToISO(nf.ddoc), 'nf');
+    if(nf.hist && !viaOCR) setCampoDoc('f_historico', nf.hist, 'nf');
+    _docLido=true; marcarCamposDoc();
+    toast(viaOCR ? '🧾 Nota escaneada lida (OCR) — confira os campos; histórico manual.' : '🧾 Nota lida — confira os campos destacados.');
+  }catch(e){}
+}
+
+function boletoBeneficiario(t){
+  var o={}, m;
+  if(m=t.match(/Nome do Benefici[áa]rio[:\/][^\n]*?\n?\s*([A-ZÀ-Ú][^\n]*?)\s*-*\s*(?:CNPJ:?\s*)?(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/i)){ o.forn=m[1]; o.cnpj=m[2]; }
+  if(!o.forn && (m=t.match(/([A-ZÀ-Ú][A-ZÀ-Ú0-9 .&'\/-]{4,}?)\s*-*\s*CNPJ:?\s*(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/))){ o.forn=m[1]; o.cnpj=m[2]; }
+  if(o.forn) o.forn=o.forn.replace(/\s*-+\s*$/,'').replace(/\s+/g,' ').trim();
+  return o;
+}
+function aplicarBoletoNoForm(){
+  var p = (typeof cbParcelas!=='undefined' && cbParcelas) ? cbParcelas[cbIdx] : null; if(!p) return;
+  if(p.venc) setCampoDoc('f_vencimento', dataUTCiso(p.venc), 'boleto');
+  var vEl=document.getElementById('f_valor');
+  if(p.valor!=null && vEl && !vEl.readOnly) setCampoDoc('f_valor', Number(p.valor).toFixed(2), 'boleto');
+  if(_ultBoletoBenef){
+    var forn=document.getElementById('f_fornecedor'); if(forn && !forn.value && _ultBoletoBenef.forn) setCampoDoc('f_fornecedor', _ultBoletoBenef.forn, 'boleto');
+    var cnpj=document.getElementById('f_cnpj'); if(cnpj && !cnpj.value && _ultBoletoBenef.cnpj) setCampoDoc('f_cnpj', _ultBoletoBenef.cnpj, 'boleto');
+  }
+  if(typeof onValorChange==='function') onValorChange();
+  if(typeof onVencChange==='function') onVencChange();
+  _docLido=true; marcarCamposDoc();
+}
+
+function _camposAtencao(){
+  var lista=CAMPOS_DOC.concat(CAMPOS_OBRIG);
+  var rt=document.getElementById('f_rateio');
+  if(rt && rt.checked) lista=lista.filter(function(id){ return id!=='f_placa'; });
+  if(typeof statusAtual!=='undefined' && statusAtual==='PAGO'){ lista.push('f_conta'); lista.push('f_pagamento'); }
+  return lista;
+}
+function _ehCampoAtencao(id){ return id && (CAMPOS_DOC.indexOf(id)>=0 || CAMPOS_OBRIG.indexOf(id)>=0 || id==='f_conta' || id==='f_pagamento'); }
+function marcarCamposDoc(){ if(!_docLido) return; _camposAtencao().forEach(function(id){ var el=document.getElementById(id); if(!el) return; el.classList.toggle('auto-falta', !String(el.value||'').trim() && !el.disabled); }); }
+function limparMarcasDoc(){ _docLido=false; _ultBoletoBenef=null; _autoCampos={}; CAMPOS_DOC.concat(CAMPOS_OBRIG,['f_conta','f_pagamento']).forEach(function(id){ var el=document.getElementById(id); if(el) el.classList.remove('auto-falta'); }); }
+function limparCamposDoDoc(fonte){
+  Object.keys(_autoCampos).forEach(function(id){
+    if(_autoCampos[id].fonte!==fonte) return;
+    var el=document.getElementById(id);
+    if(el && String(el.value)===String(_autoCampos[id].valor)) el.value='';
+    delete _autoCampos[id];
+  });
+}
+function _posRemocaoAnexo(kind){
+  limparCamposDoDoc(kind==='boleto'?'boleto':'nf');
+  var temBoleto=(typeof pendingBoletos!=='undefined'&&pendingBoletos.length)||(typeof keepBoletos!=='undefined'&&keepBoletos.length);
+  var temNf=(typeof pendingNfs!=='undefined'&&pendingNfs.length)||(typeof keepNfs!=='undefined'&&keepNfs.length);
+  if(kind==='boleto' && !temBoleto){ if(typeof cbLimpar==='function') cbLimpar(); }
+  if(!temBoleto && !temNf) limparMarcasDoc(); else marcarCamposDoc();
+}
+document.addEventListener('input',  function(e){ if(_docLido && e.target && _ehCampoAtencao(e.target.id)) marcarCamposDoc(); }, true);
+document.addEventListener('change', function(e){ if(_docLido && e.target && _ehCampoAtencao(e.target.id)) marcarCamposDoc(); }, true);
 
 async function desenharBarcode(svgId, linha){
   const bc=cbLinhaParaBarcode(linha); const el=document.getElementById(svgId); if(!el||!bc) return;
