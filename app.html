@@ -49,6 +49,7 @@ header{background:var(--verde);padding:0 28px;display:flex;align-items:center;ga
 .page-h h1{font-family:'Syne',sans-serif;font-weight:800;font-size:30px;color:var(--verde);line-height:1.1;}
 .page-h p{color:var(--cinza);margin-top:5px;font-size:14px;}
 .req{color:var(--marrom);}
+.anexo-hint{text-transform:none;letter-spacing:0;font-weight:400;color:var(--cinza);}
 .auto-falta{border:2px solid var(--erro) !important;background:#fdecea !important;box-shadow:0 0 0 3px rgba(192,57,43,.14) !important;}
 .auto-falta:focus{background:#fff !important;box-shadow:0 0 0 3px rgba(192,57,43,.28) !important;}
 @keyframes autoFaltaPulse{0%{box-shadow:0 0 0 0 rgba(192,57,43,.35);}100%{box-shadow:0 0 0 7px rgba(192,57,43,0);}}
@@ -311,7 +312,34 @@ td:last-child{white-space:nowrap;}
     <div class="card">
       <!-- 01 -->
       <div class="section">
-        <div class="sec-label">01 — Identificação</div>
+        <div class="sec-label">01 — Anexos · boletos & notas fiscais <span class="anexo-hint">(anexe aqui primeiro — preenche o lançamento sozinho)</span></div>
+        <div class="grid two">
+          <div class="field"><label>Boletos (pode anexar vários)</label>
+            <div class="anexo-box" id="box-boleto" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="anexoDrop(event)">
+              <input type="file" id="f_boleto" accept="image/*,application/pdf" multiple onchange="boletoSelecionado(this)">
+              <div class="anexo-empty" onclick="$('f_boleto').click()">
+                <span class="anexo-icon">🏦</span>
+                <span class="anexo-label">Clique ou arraste<br><strong>Boletos</strong> — PDF ou Imagem · até 5</span>
+              </div>
+              <div class="anexo-filled" style="display:none"></div>
+            </div>
+            <div id="cb-preview" class="cb-box" style="display:none"></div>
+          </div>
+          <div class="field"><label>Notas fiscais / recibos (pode anexar vários)</label>
+            <div class="anexo-box" id="box-nf" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="anexoDrop(event)">
+              <input type="file" id="f_anexo" accept="image/*,application/pdf" multiple onchange="anexoSelecionado(this)">
+              <div class="anexo-empty" onclick="$('f_anexo').click()">
+                <span class="anexo-icon">🧾</span>
+                <span class="anexo-label">Clique ou arraste<br><strong>NF / Recibo / Contrato</strong> · até 5</span>
+              </div>
+              <div class="anexo-filled" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- 02 -->
+      <div class="section">
+        <div class="sec-label">02 — Identificação</div>
         <div class="grid">
           <div class="field">
             <label>Tipo de despesa <span class="req">★</span></label>
@@ -348,7 +376,7 @@ td:last-child{white-space:nowrap;}
 
       <!-- 02 -->
       <div class="section">
-        <div class="sec-label">02 — Caminhão & frete</div>
+        <div class="sec-label">03 — Caminhão &amp; frete</div>
         <div class="grid">
           <div class="field">
             <label>Placa do caminhão <span class="req">★</span></label>
@@ -383,7 +411,7 @@ td:last-child{white-space:nowrap;}
 
       <!-- 03 -->
       <div class="section">
-        <div class="sec-label">03 — Datas & status</div>
+        <div class="sec-label">04 — Datas &amp; status</div>
         <div class="grid four">
           <div class="field"><label>Data documento</label><input type="date" id="f_data_doc"></div>
           <div class="field"><label>Vencimento <span class="req">★</span></label><input type="date" id="f_vencimento" onchange="onVencChange()"></div>
@@ -400,7 +428,7 @@ td:last-child{white-space:nowrap;}
 
       <!-- 04 -->
       <div class="section">
-        <div class="sec-label">04 — Valor & conta</div>
+        <div class="sec-label">05 — Valor &amp; conta</div>
         <div class="grid four">
           <div class="field"><label>Valor (R$) <span class="req">★</span></label><input type="number" step="0.01" min="0" id="f_valor" placeholder="0,00" oninput="onValorChange()"></div>
           <div class="field"><label>Parcelas</label><input type="number" min="1" max="36" id="f_parcelas" value="1" oninput="onParcelasChange()"></div>
@@ -420,37 +448,9 @@ td:last-child{white-space:nowrap;}
 
       <!-- 05 -->
       <div class="section">
-        <div class="sec-label">05 — Observação</div>
+        <div class="sec-label">06 — Observação</div>
         <div class="field"><textarea id="f_historico" placeholder="Detalhes do gasto, local, etc."></textarea></div>
       </div>
-      <!-- 06 -->
-      <div class="section">
-        <div class="sec-label">06 — Anexos · boletos & notas fiscais</div>
-        <div class="grid two">
-          <div class="field"><label>Boletos (pode anexar vários)</label>
-            <div class="anexo-box" id="box-boleto" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="anexoDrop(event)">
-              <input type="file" id="f_boleto" accept="image/*,application/pdf" multiple onchange="boletoSelecionado(this)">
-              <div class="anexo-empty" onclick="$('f_boleto').click()">
-                <span class="anexo-icon">🏦</span>
-                <span class="anexo-label">Clique ou arraste<br><strong>Boletos</strong> — PDF ou Imagem · até 5</span>
-              </div>
-              <div class="anexo-filled" style="display:none"></div>
-            </div>
-            <div id="cb-preview" class="cb-box" style="display:none"></div>
-          </div>
-          <div class="field"><label>Notas fiscais / recibos (pode anexar vários)</label>
-            <div class="anexo-box" id="box-nf" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="anexoDrop(event)">
-              <input type="file" id="f_anexo" accept="image/*,application/pdf" multiple onchange="anexoSelecionado(this)">
-              <div class="anexo-empty" onclick="$('f_anexo').click()">
-                <span class="anexo-icon">🧾</span>
-                <span class="anexo-label">Clique ou arraste<br><strong>NF / Recibo / Contrato</strong> · até 5</span>
-              </div>
-              <div class="anexo-filled" style="display:none"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <div class="actions">
         <button class="btn btn-ghost" onclick="limparForm()">Limpar</button>
         <button class="btn btn-primary" id="btnSalvar" onclick="salvar()">✓ Salvar lançamento</button>
