@@ -1863,6 +1863,8 @@ function pixTipoChave(chave){ chave=String(chave||'').trim();
   if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chave)) return {tipo:'Aleatória', valor:chave.toLowerCase()};
   const d=chave.replace(/\D/g,'');
   if(chave.startsWith('+')) return {tipo:'Telefone', valor:'+'+d};
+  if(/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(chave)) return {tipo:'CPF', valor:d};          // máscara de CPF vence o palpite por nº de dígitos
+  if(/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(chave)) return {tipo:'CNPJ', valor:d};   // máscara de CNPJ
   if(d.length===14) return {tipo:'CNPJ', valor:d};
   if(d.length===11) return pixValidaCPF(d)? {tipo:'CPF', valor:d} : {tipo:'Telefone', valor:'+55'+d};
   if(d.length===10) return {tipo:'Telefone', valor:'+55'+d};
@@ -1894,6 +1896,7 @@ function pixMontar(){
   box.innerHTML=`
     <div class="pix-head">⚡ Pagar com Pix — escaneie o QR no app do banco</div>
     <div class="pix-msg">Chave (${esc(pixState.tipo)}): <b>${esc(pixState.chave)}</b>${pixState.valor?` · valor ${money(pixState.valor)}`:''}</div>
+    ${(pixState.tipo==='CPF' && !pixValidaCPF(pixState.chave))?'<div class="pix-msg" style="color:var(--erro)">⚠ CPF com dígito verificador inválido — confira a chave em “Chave errada?” antes de pagar.</div>':''}
     <div class="pix-wrap">
       <div class="pix-qr"></div>
       <div class="pix-side">
@@ -1953,6 +1956,14 @@ function _marcaFeito(key){ if(key){ _comprovFeitos.add(key); _lsSet('foco_compro
 function _marcaDescartado(key){ if(key){ _comprovDescartados.add(key); _lsSet('foco_comprov_descartados',_comprovDescartados); } }
 
 async function pdfTextoDeUrl(url){ const lib=await ensurePdfjs(); const doc=await lib.getDocument({url}).promise; return pdfTextoDeDoc(doc); }
+async function pdfTextoPosDeDoc(doc){ const out=[];
+  for(let p=1;p<=doc.numPages;p++){ const pg=await doc.getPage(p); const tc=await pg.getTextContent(); const L={};
+    tc.items.forEach(it=>{ const y=Math.round(it.transform[5]); (L[y]=L[y]||[]).push({x:it.transform[4],s:it.str}); });
+    out.push(Object.keys(L).map(Number).sort((a,b)=>b-a).map(y=>L[y].sort((a,b)=>a.x-b.x).map(o=>o.s).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n'));
+  }
+  return out.join('\n'); }
+async function pdfTextoPosDeUrl(url){ const lib=await ensurePdfjs(); const doc=await lib.getDocument({url}).promise; return pdfTextoPosDeDoc(doc); }
+async function pdfTextoPosDeFile(file){ const lib=await ensurePdfjs(); const buf=await file.arrayBuffer(); const doc=await lib.getDocument({data:buf}).promise; return pdfTextoPosDeDoc(doc); }
 function comprovChaveCanon(chave){ chave=String(chave||'').trim();
   if(chave.includes('@')) return chave.toLowerCase();
   if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chave)) return chave.toLowerCase();
@@ -1964,7 +1975,9 @@ function comprovChaveIgual(a,b){ const A=comprovChaveCanon(a), B=comprovChaveCan
   if(da&&db){ if(da===db) return true; if(('55'+da)===db||da===('55'+db)) return true; if(da.length>=11&&db.length>=11&&da.slice(-11)===db.slice(-11)) return true; }
   return false; }
 function comprovExtrair(txt){
-  const t=String(txt||'').replace(/\s+/g,' ');
+  const raw=String(txt||'');
+  const t=raw.replace(/\s+/g,' ');
+  const lines=raw.split('\n').map(s=>s.trim()).filter(Boolean);
   const mVal=t.match(/R\$\s*([\d.]{1,12},\d{2})/);
   const valor=mVal? parseFloat(mVal[1].replace(/\./g,'').replace(',','.')) : null;
   const mData=t.match(/(\d{2})\/(\d{2})\/(\d{4})\s*(?:às|as)\s*\d{2}:\d{2}/) || t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
@@ -1974,20 +1987,26 @@ function comprovExtrair(txt){
   const mId=t.match(/\b(E\d{20,})\b/);
   const mNome=t.match(/Pix Enviado\s+(?:Recebedor\s+)?([A-Za-zÀ-úÇç&][A-Za-zÀ-úÇç &.]+?)\s+(?:Foco|CPF|CNPJ|Ag[êe]ncia|Ltda|LTDA|ME\b)/i)
             || t.match(/Recebedor\s+([A-Za-zÀ-úÇç&][A-Za-zÀ-úÇç &.]+?)\s+(?:CPF|CNPJ|Ag[êe]ncia)/i);
-  const nome=mNome? mNome[1].trim() : null;
+  let nome=null, docRec=null;
+  const ir=lines.findIndex(l=>/^Recebedor\b/i.test(l) && l.length<16);
+  if(ir>=0){ const fimR=lines.findIndex((l,idx)=>idx>ir && /^Pagador\b/i.test(l)); const lim=fimR>0?fimR:lines.length;
+    for(let i=ir+1;i<lim;i++){ const l=lines[i]; if(/^(CPF|CNPJ|Institui|Ag[êe]ncia|Conta|Pix|Valor|Data|R\$)/i.test(l)) continue; if(/[A-Za-zÀ-ú]{2}/.test(l)){ nome=l; break; } }
+    const jan=lines.slice(ir,lim).join(' '); const mc=jan.match(/(\d{2}[.\s]?\d{3}[.\s]?\d{3}\/?\d{4}-?\d{2})/) || jan.match(/([\d*]{3}\.[\d*]{3}\.[\d*]{3}-[\d*]{2})/); if(mc) docRec=mc[1]; }
+  if(nome){ nome=nome.replace(/^[\d.\/\s-]+/,'').replace(/\s*\*+\s*$/,'').replace(/\s+/g,' ').trim(); if(nome.length<2) nome=null; }
+  if(!nome && mNome) nome=mNome[1].trim();
   const receb=(t.split(/Pagador/i)[0]||t);
   const mDoc=receb.match(/\bCNPJ\s*([0-9][0-9.\/\-]{13,17})/i) || receb.match(/\bCPF\s*([\d.*\u2022\-]{7,18})/i);
-  const doc=mDoc? mDoc[1] : null;
+  const doc=docRec||(mDoc? mDoc[1] : null);
   return {valor, dataISO, chave, idPix: mId?mId[1]:null, nome, doc, cpf:doc};
 }
 function comprovExtrairVarios(txt){
-  const t=String(txt||'').replace(/\s+/g,' ');
-  const ids=[...t.matchAll(/\bE\d{20,}\b/g)];
-  if(ids.length<=1){ const r=comprovExtrair(t); return (r.chave||r.valor!=null)? [r] : []; }
+  const raw=String(txt||'');
+  const ids=[...raw.matchAll(/\bE\d{20,}\b/g)];
+  if(ids.length<=1){ const r=comprovExtrair(raw); return (r.chave||r.valor!=null)? [r] : []; }
   const recs=[]; let start=0;
   for(const m of ids){
     const end=m.index+m[0].length;
-    const r=comprovExtrair(t.slice(start,end)); r.idPix=m[0];
+    const r=comprovExtrair(raw.slice(start,end)); r.idPix=m[0];
     if(r.chave||r.valor!=null) recs.push(r);
     start=end;
   }
@@ -2050,7 +2069,7 @@ async function processarComprovantes(){
   const pend=[]; let baixados=0;
   for(const path of paths){
     if(jaVinculados.has(path)) continue;
-    let txt; try{ txt=await pdfTextoDeUrl(publicUrl(path)+'?t='+Date.now()); }catch(e){ continue; }
+    let txt; try{ txt=await pdfTextoPosDeUrl(publicUrl(path)+'?t='+Date.now()); }catch(e){ continue; }
     for(const rc of comprovExtrairVarios(txt)){
       const r=comprovAvaliar(rc, path);
       if(r==='pulado') continue;
@@ -2067,7 +2086,7 @@ async function carregarComprovanteLocal(fileList){
   toast('Lendo comprovante(s)…');
   let baixados=0, pend=0;
   for(const file of files){
-    let txt=''; try{ txt=await pdfTextoCompleto(file); }catch(e){}
+    let txt=''; try{ txt=await pdfTextoPosDeFile(file); }catch(e){}
     const recs=comprovExtrairVarios(txt);
     let path=null; try{ path=await uploadAnexo(file,'inbox'); }catch(e){ toast('Falha ao enviar: '+e.message,true); continue; }
     for(const rc of recs){
