@@ -184,6 +184,10 @@ td:last-child{white-space:nowrap;}
 .doc-badge.b{background:var(--verde-mid);} .doc-badge.nf{background:#c8781e;}
 .doc-badge.pix{background:#0d9488;font-size:13px;}
 .doc-badge:hover{filter:brightness(1.12);}
+.doc-badge.mail{background:#5d8aa8;cursor:default;}
+.pend-badge{position:absolute;top:-7px;right:-7px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#c0392b;color:#fff;font-size:10px;font-weight:700;line-height:18px;text-align:center;font-family:'DM Mono',monospace;}
+.pend-item{border:1px solid var(--creme-dark);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:var(--branco);display:flex;gap:12px;flex-wrap:wrap;align-items:center;}
+.pend-tipo{font-size:10px;font-weight:700;color:#fff;border-radius:6px;padding:2px 8px;font-family:'DM Mono',monospace;}
 .doc-empty{color:var(--cinza);}
 /* visualizador (preview) */
 .viewer{position:fixed;inset:0;background:rgba(20,25,18,.88);z-index:600;display:none;flex-direction:column;}
@@ -291,6 +295,7 @@ td:last-child{white-space:nowrap;}
   <div class="hdr-right">
     <div class="sync"><span class="dot" id="syncDot"></span><span id="syncTxt">conectando…</span></div>
     <span class="user-badge" id="userBadge"></span>
+    <button class="nav-tab" id="btn-pendentes" style="display:none;position:relative" onclick="abrirBandeja()" title="Itens recebidos por e-mail">📥 Pendentes<span id="pend-badge" class="pend-badge" style="display:none">0</span></button>
     <button class="nav-tab" onclick="location.href='app-posicionamento.html'">◎ Posicionamento</button>
     <button class="nav-tab" id="btn-receitas" style="display:none" onclick="location.href='app-receitas.html'">$ Receitas</button>
     <button class="nav-tab brown" id="btn-endiv" style="display:none" onclick="location.href='app-endividamento.html'">◷ Endividamento</button>
@@ -310,6 +315,10 @@ td:last-child{white-space:nowrap;}
       <p>Despesa da frota. Campos com <span class="req">★</span> são obrigatórios.</p>
     </div>
     <div class="card">
+      <div class="field" id="field_titulo" style="margin:0 0 16px;">
+        <label>Título <span style="font-weight:400;font-size:11px;color:var(--cinza)">· referência do e-mail (opcional)</span></label>
+        <input type="text" id="f_titulo" placeholder="Ex.: SIGA NFE E BOLETO REFERENTE..." autocomplete="off">
+      </div>
       <!-- 01 -->
       <div class="section">
         <div class="sec-label">01 — Anexos · boletos & notas fiscais <span class="anexo-hint">(anexe aqui primeiro — preenche o lançamento sozinho)</span></div>
@@ -589,6 +598,16 @@ td:last-child{white-space:nowrap;}
       <button class="btn btn-ghost" onclick="fecharComprovResolver()">✕</button>
     </div>
     <div style="padding:18px 22px;max-height:70vh;overflow:auto"><div id="comprov-body"></div></div>
+  </div>
+</div>
+<div id="bandejaOv" style="display:none;position:fixed;inset:0;background:rgba(39,64,31,.5);backdrop-filter:blur(3px);z-index:430;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;" onclick="if(event.target===this)fecharBandeja()">
+  <div style="background:#fff;border-radius:16px;max-width:720px;width:100%;box-shadow:var(--shadow-lg);overflow:hidden">
+    <div style="padding:16px 22px;border-bottom:1px solid var(--creme-dark);display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <div><div style="font-family:'Syne',sans-serif;font-weight:800;font-size:18px;color:var(--verde)">📥 Pendentes de lançamento</div>
+      <div class="pix-msg" style="margin:2px 0 0">Itens recebidos por e-mail. Clique em Lançar para conferir.</div></div>
+      <button class="btn btn-ghost" onclick="fecharBandeja()">✕</button>
+    </div>
+    <div style="padding:18px 22px;max-height:70vh;overflow:auto"><div id="bandeja-lista"></div></div>
   </div>
 </div>
 <script>
@@ -886,6 +905,7 @@ async function carregar(){
     despesas=_vistaPadrao();
     preencherListas(); renderLista(); setSync('online');
     processarComprovantes();
+    carregarPendentes();
   }catch(e){ console.error(e); setSync('err'); toast('Erro ao carregar dados.',true); }
   finally{ showLoading(false); }
 }
@@ -1002,6 +1022,12 @@ async function salvar(){
     codigo_barras: pendingCodigoBarras||null,
     lancador:currentNome
   };
+  if(_emailColsOk){                                      // colunas novas só depois do SQL da bandeja
+    base.titulo = ($('f_titulo')?$('f_titulo').value.trim():'')||null;
+    const dOrig = editingId ? despesas.find(x=>x.id===editingId) : null;
+    base.origem = dOrig ? (dOrig.origem||null) : (window._pendenteAtivo ? 'email' : 'manual');
+  }
+  let _idSalvo=null;
 
   const btn=$('btnSalvar'); btn.disabled=true; btn.textContent='Salvando…'; setSync('sync');
   try{
@@ -1042,7 +1068,7 @@ async function salvar(){
         if(editingCg){ await sb(`despesas?cg=eq.${encodeURIComponent(editingCg)}`,{method:'DELETE'}); }
         else{ await sb(`despesas?id=eq.${editingId}`,{method:'DELETE'}); }
       }
-      await sb('despesas',{method:'POST',body:JSON.stringify(rows)});
+      { const ins=await sb('despesas',{method:'POST',body:JSON.stringify(rows)}); _idSalvo=ins&&ins[0]?ins[0].id:null; }
       toast(editingId ? `Lançamento rateado em ${rt.length} caminhão(ões).`
            : (nP>1? `${nP} parcelas × ${rt.length} caminhão(ões) = ${rows.length} lançamentos.`
                   : `Rateio lançado em ${rt.length} caminhão(ões).`));
@@ -1057,9 +1083,10 @@ async function salvar(){
                      codigo_barras: cbLinhaParaVenc(p.vencimento||venc),
                      documento: base.documento? base.documento+` (${i+1}/${eds.length})`: null}));
       }
-      await sb('despesas',{method:'POST',body:JSON.stringify(rows)});
+      { const ins=await sb('despesas',{method:'POST',body:JSON.stringify(rows)}); _idSalvo=ins&&ins[0]?ins[0].id:null; }
       toast(n>1? `${n} parcelas lançadas.`:'Lançamento salvo.');
     }
+    if(window._pendenteAtivo){ try{ await marcarPendenteLancado(window._pendenteAtivo, _idSalvo); }catch(e){} window._pendenteAtivo=null; }
     setSync('online'); limparForm(); await carregar();
   }catch(e){ console.error(e); setSync('err'); toast('Erro ao salvar: '+e.message,true); }
   finally{ btn.disabled=false; btn.textContent='✓ Salvar lançamento'; }
@@ -1171,7 +1198,7 @@ function renderLista(){
     <td class="nowrap mono">${esc(d.placa||'—')}${d.cg&&String(d.cg).startsWith('RT')?`<span class="rateio-tag">rateio</span>`:''}</td>
     <td class="val">${money(d.valor)}${(+d.juros>0)?`<div style="font-size:10px;color:var(--amber);font-weight:600">+ juros ${money(d.juros)}</div>`:''}</td>
     <td class="nowrap" style="text-align:center"><span class="badge ${d.status==='PAGO'?'pago':'apagar'}">${d.status==='PAGO'?'PAGO':'A PAGAR'}</span></td>
-    <td class="nowrap"><div class="docs-cell">${nb?`<span class="doc-badge b" onclick="verDoc('boleto',${d.id})" title="Ver boleto">B${nb>1?nb:''}</span>`:''}${nn?`<span class="doc-badge nf" onclick="verDoc('nf',${d.id})" title="Ver nota">NF${nn>1?nn:''}</span>`:''}${(String(d.forma_pagamento||'').toUpperCase()==='PIX'&&d.chave_pix)?`<span class="doc-badge pix" onclick="pixPopup(${d.id})" title="Pagar com Pix (QR)">⚡</span>`:''}${(!nb&&!nn&&!(String(d.forma_pagamento||'').toUpperCase()==='PIX'&&d.chave_pix))?'<span class="doc-empty">—</span>':''}</div></td>
+    <td class="nowrap"><div class="docs-cell">${String(d.origem||'')==='email'?'<span class="doc-badge mail" title="Veio de e-mail — confira antes de pagar">✉</span>':''}${nb?`<span class="doc-badge b" onclick="verDoc('boleto',${d.id})" title="Ver boleto">B${nb>1?nb:''}</span>`:''}${nn?`<span class="doc-badge nf" onclick="verDoc('nf',${d.id})" title="Ver nota">NF${nn>1?nn:''}</span>`:''}${(String(d.forma_pagamento||'').toUpperCase()==='PIX'&&d.chave_pix)?`<span class="doc-badge pix" onclick="pixPopup(${d.id})" title="Pagar com Pix (QR)">⚡</span>`:''}${(!nb&&!nn&&String(d.origem||'')!=='email'&&!(String(d.forma_pagamento||'').toUpperCase()==='PIX'&&d.chave_pix))?'<span class="doc-empty">—</span>':''}</div></td>
     <td class="nowrap mono">${esc(d.conta||'—')}</td>
     <td class="nowrap"><div class="row-actions">
       ${d.status==='A_PAGAR'?`<button class="btn btn-sm btn-primary" onclick="darBaixa(${d.id})">Baixa</button>`:''}
@@ -1291,6 +1318,7 @@ function openDetalhe(id){
   $('det-forn').textContent=d.fornecedor||'—'; $('det-id').textContent='ID '+d.id;
   const F=(k,v)=>`<div class="det-f"><div class="k">${k}</div><div class="v">${v}</div></div>`;
   $('det-grid').innerHTML=[
+    ...(d.titulo?[F('Título', esc(d.titulo)+(String(d.origem||'')==='email'?' <span title="Veio de e-mail">✉</span>':''))]:[]),
     F('Nº documento', esc(d.documento||'—')),
     F('CNPJ / CPF', esc(d.cnpj||'—')),
     F('Chave PIX', esc(d.chave_pix||'—')),
@@ -1340,6 +1368,7 @@ function editar(id){
   pendingCodigoBarras=d.codigo_barras||''; cbParcelas=pendingCodigoBarras?[cbParse(pendingCodigoBarras)]:[]; cbIdx=0; renderCbPreview();
   $('f_boleto').value=''; $('f_anexo').value=''; renderChips('boleto'); renderChips('nf');
   $('btnSalvar').textContent='✓ Atualizar';
+  if($('f_titulo')) $('f_titulo').value=d.titulo||''; window._pendenteAtivo=null;
   showView('novo'); window.scrollTo({top:0});
 }
 async function excluir(id){
@@ -1364,6 +1393,7 @@ function limparForm(){
   if($('parcelas-editor')){$('parcelas-editor').style.display='none'; $('parcelas-rows').innerHTML='';} if($('parc-soma'))$('parc-soma').textContent='';
   if(typeof limparMarcasDoc==='function') limparMarcasDoc();
   setStatus('A_PAGAR'); $('btnSalvar').textContent='✓ Salvar lançamento';
+  if($('f_titulo')) $('f_titulo').value=''; window._pendenteAtivo=null;
 }
 
 /* ===================== CÓDIGO DE BARRAS (BOLETO) ===================== */
@@ -2155,6 +2185,163 @@ function showView(v){
   $('tab-novo').classList.toggle('active', v==='novo');
   $('tab-painel').classList.toggle('active', v==='painel');
 }
+
+/* ===================== BANDEJA DE PENDENTES (e-mail) =====================
+   O coletor (Apps Script em cada caixa Gmail) só sobe os anexos em comprovantes/email/<id>/
+   e cria a linha em lancamentos_pendentes. Classificar e ler fica AQUI (deploy central).
+   Comprovante NÃO vira lançamento: é copiado para comprovantes/inbox/ e cai na baixa automática. */
+var _pendentes=[], _emailColsOk=false;
+window._pendenteAtivo=null;
+
+async function carregarPendentes(){
+  try{
+    const r=await sb('lancamentos_pendentes?select=*&status=eq.pendente&order=criado_em.desc&limit=200');
+    _pendentes=Array.isArray(r)?r:[]; _emailColsOk=true;
+    const b=$('btn-pendentes'); if(b) b.style.display='';
+  }catch(e){ _pendentes=[]; }                    // tabela ainda não criada → botão fica escondido
+  atualizarBadgePend();
+}
+function atualizarBadgePend(){
+  const b=$('pend-badge'); if(!b) return;
+  const n=_pendentes.length; b.textContent=n; b.style.display=n?'':'none';
+}
+function abrirBandeja(){ carregarPendentes().then(()=>{ renderBandeja(); $('bandejaOv').style.display='flex'; }); }
+function fecharBandeja(){ $('bandejaOv').style.display='none'; }
+
+// Classificação pelo NOME do arquivo (+ assunto quando há 1 anexo só)
+function classificarSlotApp(nome, titulo, nAnexos){
+  const n=String(nome||'').toLowerCase();
+  if(/comprovante|recibo|\bpix\b|\bted\b|transfer/.test(n)) return 'comprovante';
+  if(/boleto|titulo|cobran|fatura|sua.?conta|claro|vivo|\btim\b|enel|energia|equatorial|celg|sanea|\bagua\b/.test(n)) return 'boleto';
+  if(/nfe|nf-e|danfe|\.xml$|nota|^nf[\s_.\-]/.test(n)) return 'nf';
+  if(nAnexos===1 && titulo){ const a=String(titulo).toLowerCase();
+    if(/comprovante|recibo/.test(a)) return 'comprovante';
+    if(/boleto|fatura|cobran|t.tulo|\bconta\b/.test(a)) return 'boleto'; }
+  return 'nf';
+}
+function _slotDoArquivo(a, titulo, nArq){
+  const s=a&&a.slot; if(s==='boleto'||s==='nf'||s==='comprovante') return s;
+  return classificarSlotApp(a&&a.nome, titulo, nArq);
+}
+function _tipoGeralApp(arqs, titulo){
+  arqs=Array.isArray(arqs)?arqs:[];
+  const slots=arqs.map(a=>_slotDoArquivo(a,titulo,arqs.length));
+  if(slots.length && slots.every(s=>s==='comprovante')) return 'comprovante';
+  if(slots.indexOf('boleto')>=0) return 'boleto';
+  if(slots.indexOf('nf')>=0) return 'nf';
+  if(slots.indexOf('comprovante')>=0) return 'comprovante';
+  return 'desconhecido';
+}
+function _tipoBadge(tipo){
+  const map={boleto:['🏦 Boleto','#5d8aa8'],nf:['🧾 Nota fiscal','#4a8c5c'],comprovante:['💸 Comprovante','#c8a84b'],desconhecido:['📎 A conferir','#8a8a7a']};
+  const x=map[tipo]||map.desconhecido;
+  return `<span class="pend-tipo" style="background:${x[1]}">${x[0]}</span>`;
+}
+function renderBandeja(){
+  const box=$('bandeja-lista'); if(!box) return;
+  if(!_pendentes.length){ box.innerHTML='<p class="pix-msg" style="text-align:center;padding:24px 0">Nenhum item pendente. 🎉</p>'; return; }
+  box.innerHTML=_pendentes.map(p=>{
+    const arqs=Array.isArray(p.arquivos)?p.arquivos:[]; const nArq=arqs.length;
+    const tipo=p.tipo||_tipoGeralApp(arqs,p.titulo);
+    const dt=p.data_email?new Date(p.data_email).toLocaleDateString('pt-BR'):'';
+    const links=arqs.map(a=>`<a href="${publicUrl(a.path)}" target="_blank" rel="noopener" style="color:var(--verde-mid)">${esc(anexoNome(a.nome||a.path))}</a>`).join(' · ');
+    const acoes = tipo==='comprovante'
+      ? `<button class="btn btn-primary btn-sm" onclick="pendenteParaBaixa(${p.id})" title="Envia para a baixa automática de comprovantes">💸 Dar baixa</button>
+         <button class="btn btn-ghost btn-sm" onclick="abrirPendente(${p.id})" title="Não é comprovante? Lance como despesa">Lançar</button>`
+      : `<button class="btn btn-primary btn-sm" onclick="abrirPendente(${p.id})">Lançar</button>`;
+    return `<div class="pend-item">
+      <div style="flex:1;min-width:220px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:4px">${_tipoBadge(tipo)}
+          <span style="font-size:11px;color:var(--cinza);font-family:'DM Mono',monospace">${esc(p.remetente||'')}${dt?' · '+dt:''}</span></div>
+        <div style="font-weight:600;font-size:14px">${esc(p.titulo||'(sem assunto)')}</div>
+        <div style="font-size:11px;color:var(--cinza);margin-top:3px">${nArq?('📎 '+links):'sem anexo'}${p.origem?(' · '+esc(p.origem)):''}</div>
+      </div>
+      <div class="cb-acts">${acoes}
+        <button class="btn btn-ghost btn-sm" onclick="descartarPendente(${p.id})">Descartar</button></div>
+    </div>`;
+  }).join('');
+}
+
+// Baixa o anexo do Storage (bucket público) → File, forçando o tipo pelo nome (Storage pode entregar octet-stream)
+async function _pendenteBaixarArquivo(path, nome){
+  const resp=await fetch(publicUrl(path)+'?t='+Date.now(),{cache:'no-store'}); if(!resp.ok) return null;
+  const blob=await resp.blob();
+  nome=nome||(String(path).split('/').pop()||'arquivo.pdf');
+  const low=nome.toLowerCase(); let tipo;
+  if(/\.pdf$/.test(low)) tipo='application/pdf';
+  else if(/\.xml$/.test(low)) tipo='text/xml';
+  else if(/\.(png|jpe?g|gif|webp)$/.test(low)) tipo='image/'+low.split('.').pop().replace('jpg','jpeg');
+  else tipo=blob.type||'application/pdf';
+  return new File([blob], nome, {type:tipo});
+}
+
+async function abrirPendente(id){
+  const p=_pendentes.find(x=>x.id===id); if(!p) return;
+  limparForm();
+  if($('f_titulo')) $('f_titulo').value=p.titulo||'';
+  window._pendenteAtivo=id;
+  fecharBandeja(); showView('novo');
+  try{ window.scrollTo({top:0,behavior:'smooth'}); }catch(e){}
+  toast('📥 Lendo anexos do item…');
+  const arqs=Array.isArray(p.arquivos)?p.arquivos:[];
+  const ler={boleto:[],nf:[]};
+  for(const a0 of arqs){
+    const a=a0||{}; if(!a.path) continue;
+    let slot=_slotDoArquivo(a,p.titulo,arqs.length); if(slot==='comprovante') slot='nf';
+    // o arquivo já está no Storage: entra como "keep" (não sobe de novo ao salvar)
+    const keep=slot==='boleto'?keepBoletos:keepNfs;
+    if(keep.length<5) keep.push(a.path);
+    try{ const f=await _pendenteBaixarArquivo(a.path,a.nome); if(f) ler[slot].push(f); }catch(e){}
+  }
+  renderChips('boleto'); renderChips('nf');
+  try{
+    if(ler.nf.length && typeof autoLerNf==='function') await autoLerNf(ler.nf);
+    if(ler.boleto.length && typeof autoLerBoleto==='function') await autoLerBoleto(ler.boleto);
+  }catch(e){}
+  if(!ler.nf.length && !ler.boleto.length && arqs.length) toast('Não consegui baixar os anexos — confira e preencha à mão.',true);
+  else toast('✅ Confira os campos em vermelho e salve.');
+}
+
+// Comprovante: copia o PDF para comprovantes/inbox/ e roda a baixa automática que já existe
+async function pendenteParaBaixa(id){
+  const p=_pendentes.find(x=>x.id===id); if(!p) return;
+  const arqs=(Array.isArray(p.arquivos)?p.arquivos:[]).filter(a=>a&&a.path&&/\.pdf$/i.test(a.path));
+  if(!arqs.length){ toast('Nenhum PDF neste item.',true); return; }
+  toast('💸 Enviando comprovante para a baixa automática…');
+  let enviados=0;
+  for(let i=0;i<arqs.length;i++){
+    try{
+      const f=await _pendenteBaixarArquivo(arqs[i].path, arqs[i].nome); if(!f) continue;
+      const dest=`inbox/email_${p.id}_${i}_${Date.now()}.pdf`;
+      const r=await fetch(`${SB_URL}/storage/v1/object/comprovantes/${dest}`,{method:'POST',headers:{'apikey':SB_KEY,'Authorization':`Bearer ${SB_KEY}`,'x-upsert':'true','Content-Type':'application/pdf'},body:f});
+      if(r.ok) enviados++;
+    }catch(e){}
+  }
+  if(!enviados){ toast('Falha ao enviar o comprovante.',true); return; }
+  try{ await marcarPendenteLancado(id, null); }catch(e){}
+  renderBandeja(); fecharBandeja();
+  const antes=despesas.filter(d=>d.status==='PAGO').length;
+  await processarComprovantes();
+  const baixou=despesas.filter(d=>d.status==='PAGO').length-antes;
+  if(comprovantesPendentes.length) abrirComprovResolver();
+  else if(baixou<=0) toast('Comprovante enviado. Nenhum lançamento casou automaticamente.',true);
+}
+
+async function marcarPendenteLancado(id, lancId){
+  const body={status:'lancado'}; if(lancId) body.lancamento_id=lancId;
+  await sb('lancamentos_pendentes?id=eq.'+id,{method:'PATCH',body:JSON.stringify(body)});
+  _pendentes=_pendentes.filter(x=>x.id!==id); atualizarBadgePend();
+}
+async function descartarPendente(id){
+  if(!confirm('Descartar este item? Ele sai da bandeja e não vira lançamento.')) return;
+  try{
+    await sb('lancamentos_pendentes?id=eq.'+id,{method:'PATCH',body:JSON.stringify({status:'descartado'})});
+    _pendentes=_pendentes.filter(x=>x.id!==id); atualizarBadgePend(); renderBandeja();
+    if(window._pendenteAtivo===id) window._pendenteAtivo=null;
+    toast('Item descartado.');
+  }catch(e){ toast('Erro ao descartar',true); }
+}
+setInterval(()=>{ if(document.visibilityState==='visible') carregarPendentes(); }, 5*60*1000);
 
 /* ===================== START ===================== */
 setStatus('A_PAGAR');
