@@ -214,15 +214,28 @@ function setMode(m){ mode=m;
   $('view-motoristas').classList.toggle('hide',m!=='motoristas');
 }
 
+/* ---- mesmo motorista com nomes diferentes ("NELIO" = "NELIO LONGUINHO DA CRUZ") ---- */
+function motNorm(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z ]/g,' ').split(/\s+/).filter(w=>w&&!['DA','DE','DO','DAS','DOS','E'].includes(w)); }
+function motMesmo(a,b){ const A=motNorm(a),B=motNorm(b); if(!A.length||!B.length||A[0]!==B[0]) return false; const [c,l]=A.length<=B.length?[A,B]:[B,A]; return c.every(w=>l.includes(w)); }
+// nome cadastrado equivalente; null se não houver ou se for ambíguo (ex.: "JOAO" com JOAO PEDRO e JOAO BATISTA)
+function motCadastrado(nome,lista){ const k=motNorm(nome).join(' '); if(!k) return null;
+  const ex=lista.find(n=>motNorm(n).join(' ')===k); if(ex) return ex;
+  const c=lista.filter(n=>motMesmo(n,nome)); return c.length===1?c[0]:null; }
+function motCandidatos(nome,lista){ return lista.filter(n=>motMesmo(n,nome)); }
 /* ---- comissionamento ---- */
-function motoristaInfo(nome){ return motoristas.find(x=>(x.nome||'').toUpperCase()===nome); }
-function fechaDe(nome,comp){ return fechamentos.find(x=>(x.motorista||'').toUpperCase()===nome && x.competencia===comp); }
+function motoristaInfo(nome){ const n=motCadastrado(nome,motoristas.map(x=>x.nome||'')); return n?motoristas.find(x=>x.nome===n):null; }
+function fechaDe(nome,comp){ return fechamentos.find(x=>(x.motorista||'').toUpperCase()===nome && x.competencia===comp) || fechamentos.find(x=>x.competencia===comp && motMesmo(x.motorista,nome)); }
+// chave do grupo: nome cadastrado equivalente; sem cadastro, junta variações entre si
+function motChave(raw,chaves){ const nome=(raw||'(SEM MOTORISTA)').trim().toUpperCase(); if(nome==='(SEM MOTORISTA)') return nome;
+  const cad=motCadastrado(nome,motoristas.map(x=>(x.nome||'').toUpperCase())); if(cad) return cad;
+  const c=chaves.filter(k=>motMesmo(k,nome)); return c.length===1?c[0]:nome; }
 
 let resumoExport=[]; // para PDF/Excel
 function renderComiss(){
   const {de,ate}=periodo(); const comp=competencia();
   const grupos={};
-  fretes.forEach(f=>{ if(!freteNoPer(f,de,ate)) return; const m=(f.motorista||'(SEM MOTORISTA)').trim().toUpperCase(); (grupos[m]=grupos[m]||[]).push(f); });
+  const variantes={};
+  fretes.forEach(f=>{ if(!freteNoPer(f,de,ate)) return; const raw=(f.motorista||'(SEM MOTORISTA)').trim().toUpperCase(); const m=motChave(raw,Object.keys(grupos)); (grupos[m]=grupos[m]||[]).push(f); if(raw!==m)(variantes[m]=variantes[m]||new Set()).add(raw); });
   const nomes=Object.keys(grupos).sort();
   let totFat=0,totCom=0,totVale=0,totExtra=0; resumoExport=[];
   const cards=nomes.map(nome=>{
@@ -241,8 +254,9 @@ function renderComiss(){
     totFat+=fat; totCom+=com; totVale+=vale; totExtra+=diarias+grat;
     resumoExport.push({nome,taxa,fat,com,vale,diarias,grat,total:totalMes,ncad:!mot});
     const warn=mot?'':'<span class="tag warn">não cadastrado</span>';
+    const varTxt=variantes[nome]?`<div class="meta" style="margin-top:2px">inclui fretes lançados como: ${[...variantes[nome]].map(esc).join(', ')}</div>`:'';
     return `<div class="mcard">
-      <div class="mcard-top"><div class="nm">${esc(nome)} ${warn}</div><div class="meta">taxa ${String(taxa).replace('.',',')}% · ${frs.length} frete(s)</div></div>
+      <div class="mcard-top"><div class="nm">${esc(nome)} ${warn}</div><div class="meta">taxa ${String(taxa).replace('.',',')}% · ${frs.length} frete(s)</div>${varTxt}</div>
       <div class="tbl-wrap"><table>
         <thead><tr><th>Data</th><th>Placa</th><th>Rota</th><th class="right">Total frete</th><th class="right">Comissão</th></tr></thead>
         <tbody>${linhas}</tbody></table></div>
@@ -301,7 +315,7 @@ async function salvarMot(id){
 async function addMotorista(){
   const nome=($('novo-nome').value||'').trim().toUpperCase();
   if(!nome){ toast('Informe o nome.',true); return; }
-  if(motoristas.some(m=>(m.nome||'').toUpperCase()===nome)){ toast('Já existe.',true); return; }
+  const jaTem=motoristas.find(m=>motMesmo(m.nome,nome)); if(jaTem){ toast(`Já existe como ${jaTem.nome}.`,true); return; }
   const taxa=Number($('novo-taxa').value), vale=Number($('novo-vale').value)||400;
   try{ const r=await sb('motoristas',{method:'POST',body:JSON.stringify({nome,taxa_comissao:taxa,vale})});
     if(r&&r[0]) motoristas.push(r[0]); motoristas.sort((a,b)=>(a.nome||'').localeCompare(b.nome||''));

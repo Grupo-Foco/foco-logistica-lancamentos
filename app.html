@@ -1110,9 +1110,17 @@ async function salvarCaminhaoSeNovo(placa){
   if(caminhoesBD.some(c=>(c.placa||'').toUpperCase()===placa)) return;
   try{ const r=await sb('caminhoes',{method:'POST',body:JSON.stringify({placa})}); if(r&&r[0]) caminhoesBD.push(r[0]); }catch(e){}
 }
+/* ---- mesmo motorista com nomes diferentes ("NELIO" = "NELIO LONGUINHO DA CRUZ") ---- */
+function motNorm(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z ]/g,' ').split(/\s+/).filter(w=>w&&!['DA','DE','DO','DAS','DOS','E'].includes(w)); }
+function motMesmo(a,b){ const A=motNorm(a),B=motNorm(b); if(!A.length||!B.length||A[0]!==B[0]) return false; const [c,l]=A.length<=B.length?[A,B]:[B,A]; return c.every(w=>l.includes(w)); }
+// nome cadastrado equivalente; null se não houver ou se for ambíguo (ex.: "JOAO" com JOAO PEDRO e JOAO BATISTA)
+function motCadastrado(nome,lista){ const k=motNorm(nome).join(' '); if(!k) return null;
+  const ex=lista.find(n=>motNorm(n).join(' ')===k); if(ex) return ex;
+  const c=lista.filter(n=>motMesmo(n,nome)); return c.length===1?c[0]:null; }
+function motCandidatos(nome,lista){ return lista.filter(n=>motMesmo(n,nome)); }
 async function salvarMotoristaSeNovo(nome){
   if(!nome) return;
-  if(motoristasBD.some(m=>(m.nome||'').toLowerCase()===nome.toLowerCase())) return;
+  if(motoristasBD.some(m=>motMesmo(m.nome,nome))) return;
   try{ const r=await sb('motoristas',{method:'POST',body:JSON.stringify({nome})}); if(r&&r[0]) motoristasBD.push(r[0]); }catch(e){}
 }
 
