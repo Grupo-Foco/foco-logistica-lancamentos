@@ -165,6 +165,27 @@ textarea{resize:vertical;min-height:60px;}
   .parc-row{grid-template-columns:1fr 1fr;}
   .wrap{margin:22px auto;}
 }
+/* leitura automática */
+.auto-drop{border:2px dashed var(--verde-light);border-radius:10px;background:#eef3e7;padding:18px;display:flex;align-items:center;gap:16px;cursor:pointer;transition:.18s;}
+.auto-drop:hover,.auto-drop.drag-over{background:#e1ead6;border-style:solid;}
+.auto-drop input{display:none;}
+.auto-drop .ad-ic{font-size:28px;}
+.auto-drop .ad-t{font-size:14px;color:var(--verde);line-height:1.45;}
+.auto-drop .ad-t small{display:block;color:var(--cinza);font-size:12px;}
+.auto-rep{display:none;margin-top:12px;padding:12px 14px;border-radius:9px;font-size:13px;line-height:1.55;background:var(--creme);border:1px solid var(--cinza-light);}
+.auto-rep.okk{border-color:#a9c39a;background:#f1f6ec;} .auto-rep.bad{border-color:#e3b1aa;background:#fdf1ef;}
+.auto-rep .ar-cont{display:flex;gap:16px;flex-wrap:wrap;margin:4px 0;font-family:'DM Mono',monospace;font-size:12px;}
+.ar-ok{color:var(--sucesso);} .ar-conf{color:var(--amber);} .ar-falta{color:var(--erro);font-weight:700;}
+.auto-rep .ar-nota{color:var(--marrom-dark);margin-top:4px;}
+.spin-mini{display:inline-block;width:12px;height:12px;border:2px solid var(--cinza-light);border-top-color:var(--verde-light);border-radius:50%;animation:spm .8s linear infinite;vertical-align:-2px;margin-right:6px;}
+@keyframes spm{to{transform:rotate(360deg)}}
+.field.auto-ok input,.field.auto-ok select{border-color:#8fb17c;background:#f4f8f0;}
+.field.auto-conf input,.field.auto-conf select{border-color:var(--amber);background:var(--amber-bg);}
+.field.auto-falta input,.field.auto-falta select{border-color:var(--erro);background:#fdeeec;}
+.field.auto-falta > label{color:var(--erro);font-weight:700;}
+.auto-src{font-size:11px;line-height:1.3;color:var(--cinza);}
+.field.auto-conf .auto-src{color:var(--amber);} .field.auto-falta .auto-src{color:var(--erro);}
+#parcelas-box.auto-falta-box{outline:2px solid var(--erro);outline-offset:4px;border-radius:8px;}
 </style>
 </head>
 <body>
@@ -193,6 +214,16 @@ textarea{resize:vertical;min-height:60px;}
   <div class="wrap">
     <div class="page-h"><h1 id="form-title">Novo frete</h1><p>Receita da viagem. Campos com <span class="req">★</span> são obrigatórios.</p></div>
     <div class="card">
+      <div class="section">
+        <div class="sec-label">00 — Leitura automática (documentos do frete)</div>
+        <div class="auto-drop" onclick="if(event.target.id!=='auto-file')$('auto-file').click()" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="autoDrop(event)">
+          <input type="file" id="auto-file" accept="application/pdf,image/*" multiple onchange="autoSel(this)">
+          <span class="ad-ic">⚡</span>
+          <span class="ad-t"><strong>Arraste aqui os documentos da viagem</strong> (ou clique para escolher): CIOT, carta frete, contrato de frete, adiantamento, CT-e
+            <small>O sistema lê os PDFs e preenche o formulário. Verde = lido · amarelo = conferir · <span style="color:var(--erro);font-weight:700">vermelho = falta preencher</span>. Os arquivos já entram como anexos do frete.</small></span>
+        </div>
+        <div class="auto-rep" id="auto-rep"></div>
+      </div>
       <div class="section">
         <div class="sec-label">01 — Frete</div>
         <div class="grid">
@@ -697,7 +728,7 @@ async function excluirFrete(id){
 
 function editarFrete(id){
   const f=fretesBD.find(x=>x.id===id); if(!f) return;
-  editingFrete=id;
+  editingFrete=id; autoLimpar();
   $('form-title').textContent='Editar frete '+(f.codigo||'');
   $('f_cliente').value=f.cliente||''; $('f_produto').value=f.produto||''; $('f_origem').value=f.origem||''; $('f_destino').value=f.destino||'';
   $('f_placa').value=f.placa||''; $('f_motorista').value=f.motorista||''; $('f_carreg').value=f.data_carregamento||''; $('f_descarreg').value=f.data_descarregamento||'';
@@ -721,12 +752,381 @@ function limparForm(){
   keepFreteAnexos=[]; pendingFreteAnexos=[]; if($('f_anexo'))$('f_anexo').value=''; renderFreteChips();
   if($('f_tipo'))$('f_tipo').value='SIMPLES'; if($('f_viagens'))$('f_viagens').value=1; toggleViagens();
   initParcelas(); $('btnSalvar').textContent='✓ Salvar frete';
+  autoLimpar();
 }
 function toggleViagens(){
   const ag=$('f_tipo') && $('f_tipo').value==='AGRUPADO';
   if($('viagens-wrap')) $('viagens-wrap').style.display=ag?'':'none';
   if(!ag && $('f_viagens')) $('f_viagens').value=1;
 }
+
+/* ===================== LEITURA AUTOMÁTICA (CIOT / CT-e) ===================== */
+const FOCO_CNPJ='51021452000190';
+const CDN_PDF=['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js','https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'];
+const CDN_PDFW=['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js','https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'];
+const _libsOk={};
+function loadScript(url){ return new Promise((res,rej)=>{ if(_libsOk[url]) return res();
+  const s=document.createElement('script'); s.src=url; s.onload=()=>{_libsOk[url]=1;res();}; s.onerror=()=>rej(new Error('CDN '+url)); document.head.appendChild(s); }); }
+async function loadFirst(urls){ let err; for(const u of urls){ try{ await loadScript(u); return u; }catch(e){ err=e; } } throw err||new Error('CDN'); }
+async function ensurePdfjs(){ if(window.pdfjsLib) return window.pdfjsLib;
+  const u=await loadFirst(CDN_PDF); const w=u.includes('cdnjs')?CDN_PDFW[1]:CDN_PDFW[0];
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc=w; return window.pdfjsLib; }
+async function pdfTextoPosDeFile(file){ const lib=await ensurePdfjs(); const doc=await lib.getDocument({data:await file.arrayBuffer()}).promise; const out=[];
+  for(let p=1;p<=doc.numPages;p++){ const pg=await doc.getPage(p); const tc=await pg.getTextContent(); const L={};
+    tc.items.forEach(it=>{ const y=Math.round(it.transform[5]); (L[y]=L[y]||[]).push({x:it.transform[4],s:it.str}); });
+    out.push(Object.keys(L).map(Number).sort((a,b)=>b-a).map(y=>L[y].sort((a,b)=>a.x-b.x).map(o=>o.s).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n')); }
+  return out.join('\n'); }
+
+function lnum(s){ return s==null?null:parseFloat(String(s).replace(/\./g,'').replace(',','.')); }
+function ldata(s){ const m=String(s||'').match(/(\d{2})\/(\d{2})\/(\d{2,4})/); if(!m) return null; const a=m[3].length===2?'20'+m[3]:m[3]; return `${a}-${m[2]}-${m[1]}`; }
+function lsoDig(s){ return String(s||'').replace(/\D/g,''); }
+function lnorm(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ')
+  .replace(/\b(LTDA|EPP|ME|SA|S A|EIRELI|CIA|COMERCIO|E)\b/g,' ').replace(/\s+/g,' ').trim(); }
+function lplaca(s){ return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+// bloco de texto entre dois rótulos
+function lbloco(t,de,ate){ const i=t.search(de); if(i<0) return ''; const r=t.slice(i); const j=ate? r.slice(1).search(ate):-1; return j<0? r : r.slice(0,j+1); }
+
+function lerCIOT(t){
+  const r={doc:'CIOT'};
+  const mC=t.match(/CIOT:?\s*\n?\s*([\d.]{6,}\/\d{3,5})/)||t.match(/(\d{3}\.\d{3}\.\d{3}\.\d{3}\/\d{4})/); if(mC) r.ciot=mC[1];
+  const bCt=lbloco(t,/INFORMA[ÇC][ÕO]ES DO CONTRATANTE/,/INFORMA[ÇC][ÕO]ES DO CONTRATADO/);
+  const bCd=lbloco(t,/INFORMA[ÇC][ÕO]ES DO CONTRATADO/,/INFORMA[ÇC][ÕO]ES DO MOTORISTA/);
+  const bMo=lbloco(t,/INFORMA[ÇC][ÕO]ES DO MOTORISTA/,/INFORMA[ÇC][ÕO]ES DA VIAGEM/);
+  let m;
+  if((m=bCt.match(/^NOME\s+(.+)$/m))) r.contratante=m[1].trim();
+  if((m=bCt.match(/CNPJ\/CPF\s+([\d./-]+)/))) r.contratanteDoc=lsoDig(m[1]);
+  if((m=bCd.match(/CNPJ\/CPF\s+([\d./-]+)/))) r.contratadoDoc=lsoDig(m[1]);
+  if((m=bMo.match(/^NOME\s+(.+)$/m))) r.motorista=m[1].trim();
+  if((m=t.match(/DATA IN[ÍI]CIO\s+(\d{2}\/\d{2}\/\d{4})/))) r.inicio=ldata(m[1]);
+  if((m=t.match(/DATA FIM\s+(\d{2}\/\d{2}\/\d{4})/))) r.fim=ldata(m[1]);
+  if((m=t.match(/DOCUMENTO\s+CTE\s+(\d+)/i))) r.cte=String(+m[1]);
+  if((m=t.match(/PESO\s+([\d.]+,\d+)\s*KG/i))) r.pesoKg=lnum(m[1]);
+  if((m=t.match(/NATUREZA DA CARGA\s+(?:\d+\s*-\s*)?(.+?)(?:\s+TIPO DA CARGA.*)?$/m))) r.produto=m[1].replace(/[.\s]+$/,'').trim();
+  if((m=t.match(/^ORIGEM\s+(.+)$/m))) r.origem=m[1].trim();
+  if((m=t.match(/^DESTINO\s+(.+)$/m))) r.destino=m[1].trim();
+  if((m=t.match(/VALOR TOTAL\s+R\$\s*([\d.]+,\d{2})/))) r.total=lnum(m[1]);
+  if((m=t.match(/VALOR L[ÍI]QUIDO\s+R\$\s*([\d.]+,\d{2})/))) r.liquido=lnum(m[1]);
+  if((m=t.match(/VALE-?PED[ÁA]GIO\s+R\$\s*([\d.]+,\d{2})/))) r.pedagio=lnum(m[1]);
+  r.parcelas=[...t.matchAll(/R\$\s*([\d.]+,\d{2})\s+em\s+(\d{2}\/\d{2}\/\d{2,4})/gi)].map(x=>({valor:lnum(x[1]),previsao:ldata(x[2])}));
+  r.placas=[...t.matchAll(/PLACA\s+([A-Z]{3}-?\d[A-Z0-9]\d{2})\b/g)].map(x=>lplaca(x[1]));
+  return r;
+}
+
+function lerCTE(t){
+  const r={doc:'CTE'};
+  const lines=t.split('\n').map(x=>x.trim());
+  const mK=t.replace(/\s/g,'').match(/\d{44}/);
+  if(mK){ const k=mK[0]; if(k.slice(20,22)==='57'){ r.chave=k; r.emitenteDoc=k.slice(6,20); r.cte=String(+k.slice(25,34)); } }
+  let m;
+  if((m=t.match(/\b57\s+\d+\s+(?:(\d+)\s+)?\d+\/\d+\s+(\d{2}\/\d{2}\/\d{4})/))){ if(!r.cte&&m[1]) r.cte=String(+m[1]); r.emissao=ldata(m[2]); }
+  // emitente: primeira linha em maiúsculas com cara de razão social (antes de remetente/destinatário)
+  const RX_EMP=/\b(LTDA|EPP|S\.?\/?A\.?|EIRELI|ME|TRANSPORTES?|LOG[IÍ]STICA)\b/;
+  const iFim=lines.findIndex(l=>/^REMETENTE|^DESTINAT|^TOMADOR/i.test(l));
+  for(const l of lines.slice(0,iFim<0?40:iFim)){ if(l===l.toUpperCase() && /[A-Z]{3}/.test(l) && RX_EMP.test(l) && !/DACTE|D A C T E|PRESTA|MODAL|CEP|FONE|DECLARO|RUA |AV |RODOVIA/i.test(l)){ r.emitente=l.replace(/\s*-\s*(EPP|ME)$/,''); break; } }
+  // origem / destino
+  let iT=lines.findIndex(l=>/^T[ÉE]RMINO DA PRESTA[ÇC][ÃA]O$/i.test(l)||/ORIGEM DA PRESTA[ÇC][ÃA]O\s+DESTINO DA PRESTA[ÇC][ÃA]O/i.test(l));
+  if(iT>=0 && (m=(lines[iT+1]||'').match(/^(.+?\s-\s[A-Z]{2})\s+(.+?\s-\s[A-Z]{2})$/))){ r.origem=m[1]; r.destino=m[2]; }
+  if(!r.origem && (m=t.match(/MUN\s+(.+?\s-\s[A-Z]{2})\s+CEP\s+\d+\s+MUN\s+(.+?\s-\s[A-Z]{2})\s+CEP/))){ r.origem=m[1]; r.destino=m[2]; }
+  if((m=t.match(/REMETENTE:?\s+(.+?)\s+DESTINAT[ÁA]RIO:?\s+(.+)$/m))){ r.remetente=m[1].trim(); r.destinatario=m[2].trim(); }
+  if((m=t.match(/^TOMADOR\s+(.+?)\s+MUN\s/m))) r.tomador=m[1].trim();
+  else { const i=lines.findIndex(l=>/^TOMADOR DO SERVI[ÇC]O:?$/i.test(l)); if(i>=0&&lines[i+1]) r.tomador=lines[i+1]; }
+  const iP=lines.findIndex(l=>/^PRODUTO PREDOMINANTE/i.test(l));
+  if(iP>=0){ const v=(lines[iP+1]||'').replace(/\s*R\$.*$/,'').replace(/[\d.,\s]+$/,'').trim(); if(v && !/NOME DA SEGURADORA/i.test(v)) r.produto=v; }
+  const bPeso=lbloco(t,/QTDE VOLUMES/,/COMPONENTES DO VALOR/);
+  const nums=[...bPeso.matchAll(/\b\d{1,3}(?:\.\d{3})*,\d{2,3}\b/g)].map(x=>lnum(x[0]));
+  if(nums.length) r.pesoKg=Math.max(...nums);
+  if((m=t.match(/VALOR TOTAL DO SERVI[ÇC]O\s*(?:R\$\s*)?([\d.]+,\d{2})/i))) r.total=lnum(m[1]);
+  else { const bVal=lbloco(t,/COMPONENTES DO VALOR/,/INFORMA[ÇC][ÕO]ES RELATIVAS AO IMPOSTO|CLASSIFICA[ÇC][ÃA]O TRIBUT|DOCUMENTOS ORIGIN/);
+    const vs=[...bVal.matchAll(/\b\d{1,3}(?:\.\d{3})*,\d{2}\b/g)].map(x=>lnum(x[0])); if(vs.length) r.total=Math.max(...vs); }
+  const bEnt=lbloco(t,/DATA PREVISTA DE ENTREGA/,/IDENTIFICA[ÇC][ÃA]O DO CONJUNTO/);
+  if((m=bEnt.match(/(\d{2}\/\d{2}\/\d{4})/))) r.entrega=ldata(m[1]);
+  if((m=t.match(/PED[ÁA]GIO\s+R\$\s*([\d.]+,\d{2})/i))) r.pedagio=lnum(m[1]);
+  if((m=t.match(/CIOT:?\s*(\d{8,})/))) r.ciot=m[1];
+  r.placas=lplacas(lbloco(t,/OBSERVA[ÇC][ÕO]ES/,null));
+  if((m=t.match(/MOTORISTA:\s*[\d.\/-]+\s*-\s*([A-ZÀ-Ú][A-ZÀ-Ú ]+?)[.\n]/))||(m=t.match(/^Motorista:\s*([A-ZÀ-Ú][A-ZÀ-Ú ]{4,})$/m))||(m=t.match(/NOME DO MOTORISTA[^\n]*\n([A-ZÀ-Ú][A-ZÀ-Ú ]{5,})\s+\d{3}\.?\d{3}\.?\d{3}-?\d{2}/))) r.motorista=m[1].trim();
+  r.subcontratoFoco=/Subcontratad[oa][\s\S]{0,40}FOCO/i.test(t);
+  return r;
+}
+
+const MESES={JANEIRO:'01',FEVEREIRO:'02',MARCO:'03','MARÇO':'03',ABRIL:'04',MAIO:'05',JUNHO:'06',JULHO:'07',AGOSTO:'08',SETEMBRO:'09',OUTUBRO:'10',NOVEMBRO:'11',DEZEMBRO:'12'};
+function ldataExtenso(t){ const m=String(t||'').match(/(\d{1,2})\s+DE\s+([A-ZÇa-zç]+)\s+DE\s+(\d{4})/i); if(!m) return null; const mm=MESES[m[2].toUpperCase()]; return mm?`${m[3]}-${mm}-${m[1].padStart(2,'0')}`:null; }
+const RX_PLACA=/\b([A-Z]{3})-?(\d[A-Z0-9]\d{2})\b/g;
+function lplacas(t){ return [...new Set([...String(t||'').matchAll(RX_PLACA)].map(x=>x[1]+x[2]))]; }
+
+// Recibo / carta frete (ex.: AFP Transportes)
+function lerCarta(t){
+  const r={doc:'CONTRATO',modelo:'Carta frete'}; let m;
+  const L=t.split('\n').map(x=>x.trim());
+  r.contratante=(L.slice(0,4).find(x=>x===x.toUpperCase()&&/\b(LTDA|S\.?\/?A|EIRELI|EPP|ME)\b/.test(x))||'').trim()||null;
+  if((m=t.match(/MOTORISTA\s*:\s*([A-ZÀ-Ú][A-ZÀ-Ú ]{4,}?)\s*(?::|\d|$)/m))) r.motorista=m[1].trim();
+  if((m=t.match(/FRETE TON\.?\s*R\$:?\s*(\d[\d .]*,\d{2})/))) r.preco=lnum(m[1].replace(/\s/g,''));
+  if((m=t.match(/PESO:\s*([\d.]+(?:,\d+)?)\s*Kg/i))) r.pesoKg=lnum(m[1]);
+  const v=(rx)=>{ const x=t.match(rx); return x?lnum(x[1]):null; };
+  r.liquido=v(/FRETE TOTAL:\s*([\d.]+,\d{2})/);
+  r.subtotal=v(/SUB-TOTAL:\s*\(\s*=\s*\)\s*([\d.]+,\d{2})/);
+  r.pedagio=v(/PED[ÁA]GIO:\s*\(\s*\+\s*\)\s*([\d.]+,\d{2})/);
+  const outros=v(/OUTROS:\s*\(\s*\+\s*\/\s*-\s*\)\s*(-?[\d.]+,\d{2})/);
+  const adt=v(/ADIANTAMENTO:\s*\(\s*=\s*\)\s*([\d.]+,\d{2})/), sal=v(/SALDO A RECEBER:\s*\(\s*=\s*\)\s*([\d.]+,\d{2})/);
+  r.emissao=ldataExtenso(t);
+  if((m=t.match(/ORIGEM:\s*(.+?)\s+DESTINO\s*:\s*(.+?)\s+PRODUTO\s*:\s*(.+)$/m))){ r.origem=m[1].trim(); r.destino=m[2].trim(); r.produto=m[3].trim(); }
+  if((m=t.match(/VEICULO\s*:\s*([A-Z]{3}\d[A-Z0-9]\d{2})/))) r.placas=[m[1]]; else r.placas=[];
+  lplacas(t).forEach(p=>{ if(!r.placas.includes(p)) r.placas.push(p); });
+  if((m=t.match(/NRO\. NF\s*:\s*(\d+)/))) r.nf=m[1];
+  // valor do frete = preço × peso (subtotal); o pedágio no cartão e "outros" saem como desconto
+  r.total=r.subtotal||(r.preco&&r.pesoKg? +(r.preco*r.pesoKg/1000).toFixed(2):null);
+  r.descontos=[]; if(r.pedagio) r.descontos.push({obs:'Pedágio (cartão)',valor:r.pedagio}); if(outros) r.descontos.push({obs:'Outros (carta frete)',valor:Math.abs(outros)});
+  [['INSS',/INSS:\s*\(\s*-\s*\)\s*([\d.]+,\d{2})/],['SEST/SENAT',/SEST\/SENAT:\s*\(\s*-\s*\)\s*([\d.]+,\d{2})/],['IRRF',/IRRF:\s*\(\s*-\s*\)\s*([\d.]+,\d{2})/],['Taxa adm.',/TX\.ADM\.:\s*\(\s*-\s*\)\s*([\d.]+,\d{2})/]]
+    .forEach(([n,rx])=>{ const x=v(rx); if(x) r.descontos.push({obs:n,valor:x}); });
+  r.parcelas=[]; if(adt) r.parcelas.push({tipo:'ANTECIPACAO',valor:adt,previsao:r.emissao}); if(sal) r.parcelas.push({tipo:'SALDO',valor:sal,previsao:null});
+  return r;
+}
+
+// Contrato de prestação de serviço de transporte (ex.: Rodofrota / maisfrete)
+function lerContrato(t){
+  const r={doc:'CONTRATO',modelo:'Contrato de frete'}; let m;
+  if((m=t.match(/FRETE N[ºo°]\s*([\d/]+)/))) r.numero=m[1];
+  if((m=t.match(/CIOT:\s*(\d{8,})/))) r.ciot=m[1];
+  if((m=t.match(/CONTRATANTE:\s*(.+?)\s*(?:empresa|,|inscrita)/))) r.contratante=m[1].trim();
+  if((m=t.match(/CONTRATADO:[\s\S]{0,80}?CNPJ n[ºo°]\s*([\d./-]+)/))) r.contratadoDoc=lsoDig(m[1]);
+  if((m=t.match(/Eu,\s*([A-ZÀ-Ú][A-ZÀ-Ú ]+?),\s*condutor/))||(m=t.match(/motorista Sr\.\s*([A-ZÀ-Ú][A-ZÀ-Ú ]+?)\s*,/))) r.motorista=m[1].trim();
+  r.placas=[...new Set([...t.matchAll(/Placas\s+([A-Z]{3}\d[A-Z0-9]\d{2})/g)].map(x=>x[1]))];
+  const v=(rx)=>{ const x=t.match(rx); return x?lnum(x[1]):null; };
+  r.total=v(/Valor total do frete\s+R\$\s*([\d.]+,\d{2})/i);
+  r.preco=v(/R\$\s*([\d.]+,\d{2})\s+por Tonelada/i);
+  if((m=t.match(/Peso embarcado da mercadoria:\s*([\d.]+(?:,\d+)?)\s*Kg/i))) r.pesoKg=lnum(m[1]);
+  if((m=t.match(/Tipo de mercadoria:\s*(.+?);/))) r.produto=m[1].trim();
+  if((m=t.match(/emitido em\s+(\d{2}\/\d{2}\/\d{4})/))) r.emissao=ldata(m[1]);
+  if((m=t.match(/prevista para a descarga:\s*(\d{2}\/\d{2}\/\d{4})/))) r.entrega=ldata(m[1]);
+  if((m=t.match(/Tomador do Servi[çc]o do CTe\/CTRC:\s*(?:\d+\s*\/\s*)?(.+?);/))) r.tomador=m[1].trim();
+  if((m=t.match(/CTRC\/CT-e\/CE:\s*([\d/]+)/))) r.cteRef=m[1];
+  // destino: "... na cidade de SAO SIMAO/GO;"  |  origem: cidade onde o contrato foi assinado
+  if((m=t.match(/Local de destino\/descarga:\s*(.*?)\s*na cidade de\s*([A-ZÀ-Ú ]+\/[A-Z]{2});/))){ r.destinatario=m[1].trim()||null; r.destino=m[2].trim(); }
+  const mC=t.match(/\n\s*([A-ZÀ-Ú][A-ZÀ-Ú ]+\/[A-Z]{2}),\s*\d{1,2} de [A-Za-zçÇ]+ de \d{4}/);
+  const mL=t.match(/Local de carregamento:\s*na cidade de\s*([^;]+);/);
+  if(mL){ const loc=mL[1].replace(/\s+/g,' ').trim();
+    if(mC && loc.endsWith(mC[1].trim())){ r.origem=mC[1].trim(); r.remetente=loc.slice(0,-mC[1].trim().length).trim()||null; }
+    else { const c=loc.match(/([A-ZÀ-Ú]+(?: [A-ZÀ-Ú]+)?\/[A-Z]{2})$/); r.origem=c?c[1]:loc; } }
+  r.pedagio=v(/R\$\s*([\d.]+,\d{2})\s+ped[áa]gio/i);
+  const adt=v(/Total do Adiantamento pago\s+R\$\s*([\d.]+,\d{2})/i), sal=v(/R\$\s*([\d.]+,\d{2})\s+subtotal/i);
+  r.descontos=[...t.matchAll(/R\$\s*([\d.]+,\d{2})\s+referente\s+(INSS[^;]*|desconto SEST\/SENAT|Imposto de Renda[^;]*|Outros Descontos|Desconto de Seguro de Carga|TAXA ADM\.?)/gi)]
+    .map(x=>({obs:x[2].replace(/^desconto\s+(de\s+)?/i,'').replace(/^Seguro de Carga$/i,'Seguro de carga').replace(/\s*\(.*$/,'').replace(/\.$/,'').replace(/^TAXA ADM$/i,'Taxa adm.'),valor:lnum(x[1])})).filter(d=>d.valor>0)
+    .filter((d,i,a)=>a.findIndex(z=>z.obs===d.obs)===i);
+  const prazo=(t.match(/no prazo de\s+(\d+)\s+dias/i)||[])[1];
+  let prevSaldo=null; if(r.entrega&&prazo){ const d=new Date(r.entrega+'T12:00:00'); d.setDate(d.getDate()+(+prazo)); prevSaldo=d.toISOString().slice(0,10); r.saldoEstimado=+prazo; }
+  r.parcelas=[]; if(adt) r.parcelas.push({tipo:'ANTECIPACAO',valor:adt,previsao:r.emissao}); if(sal) r.parcelas.push({tipo:'SALDO',valor:sal,previsao:prevSaldo});
+  return r;
+}
+
+// Comprovante/título de adiantamento (ex.: Rodofrota "Título Débito x Contrato de Frete")
+function lerAdto(t){
+  const r={doc:'ADTO'}; let m;
+  if((m=t.match(/Vl\. Movimento\s+([\d.]+,\d{2})/))) r.valor=lnum(m[1]);
+  if((m=t.match(/Dt\. Movimento\s+(\d{2}\/\d{2}\/\d{4})/))) r.data=ldata(m[1]);
+  const lin=t.match(/\b([A-Z]{3}\d[A-Z0-9]\d{2})\s+(\d{4,})\s+\d+\s+Adiantam/);
+  if(lin){ r.placas=[lin[1]]; r.contrato=lin[2]; } else r.placas=lplacas(t).slice(0,1);
+  if((m=t.match(/^([A-ZÀ-Ú][A-ZÀ-Ú .-]+)\n/))) r.emissor=m[1].trim();
+  return r;
+}
+
+function lerDocFrete(t){
+  if(/DECLARA[ÇC][ÃA]O DE OPERA[ÇC][ÃA]O DE TRANSPORTE|N[ÚU]MERO DO CIOT/i.test(t)) return lerCIOT(t);
+  if(/CONTRATO DE PRESTA[ÇC][ÃA]O DE SERVI[ÇC]O DE TRANSPORTE/i.test(t)) return lerContrato(t);
+  if(/(RECIBO|CARTA)\s+(DE\s+)?FRETE/i.test(t) && /FRETE TON/i.test(t)) return lerCarta(t);
+  if(/T[íi]tulo D[ée]bito x Contrato de Frete|Tipo Doc\. Cobran[çc]a\s+ADT/i.test(t)) return lerAdto(t);
+  if(/D\s?A\s?C\s?T\s?E|Conhecimento de transporte/i.test(t)) return lerCTE(t);
+  return null;
+}
+
+// procura nome já cadastrado (cliente / motorista) que case com o lido
+function lcasaNome(lido,lista){
+  const L=lnorm(lido); if(!L) return null; const tl=L.split(' ');
+  let best=null,score=0;
+  for(const n of lista){ const N=lnorm(n); if(!N) continue;
+    if(N===L) return n;
+    const tn=N.split(' ');
+    const contido=tn.every(w=>tl.includes(w)) && tn[0]===tl[0];        // "ILSON" em "ILSON DOS SANTOS CEZAR"
+    const prefixo=L.startsWith(N+' ')||N.startsWith(L+' ');
+    if((contido||prefixo) && N.length>score){ best=n; score=N.length; } }
+  return best;
+}
+
+function lcidade(s){ s=String(s||'').trim(); if(!s) return ''; return s.replace(/\s*-\s*([A-Z]{2})$/,'/$1').replace(/\s*\/\s*/,'/'); }
+function ltemUF(s){ return /\/[A-Z]{2}$/.test(s); }
+function lmelhorCidade(cands){ const c=cands.filter(Boolean).map(x=>({v:lcidade(x.v),f:x.f})); if(!c.length) return null;
+  const top=c[0]; if(ltemUF(top.v)) return top;
+  const igual=c.find(x=>ltemUF(x.v)&&lnorm(x.v.split('/')[0])===lnorm(top.v)); return igual?{v:top.v+'/'+igual.v.split('/')[1],f:top.f}:top; }
+
+// junta os documentos lidos e decide o valor de cada campo
+function montarFrete(docs,ctx){
+  ctx=ctx||{}; const out={}, notas=[];
+  const ciot=docs.find(d=>d.doc==='CIOT'), ctr=docs.find(d=>d.doc==='CONTRATO'), cte=docs.find(d=>d.doc==='CTE'), adto=docs.find(d=>d.doc==='ADTO');
+  const K=ctr||ciot;                                   // documento do NOSSO frete (contrato / carta / CIOT)
+  const nomeK=K?(K.doc==='CIOT'?'CIOT':K.modelo):'';
+  const set=(campo,valor,status,fonte)=>{ if(valor==null||valor===''||(typeof valor==='number'&&!isFinite(valor))) return; out[campo]={valor,status:status||'ok',fonte}; };
+  const cteNosso = cte && cte.emitenteDoc===FOCO_CNPJ;
+
+  // cliente
+  let cli=null, fCli='';
+  if(K&&K.contratante){ cli=K.contratante; fCli=nomeK+' (contratante)'; }
+  else if(cte&&cteNosso&&cte.tomador){ cli=cte.tomador; fCli='CT-e (tomador)'; }
+  else if(cte&&cte.emitente){ cli=cte.emitente; fCli='CT-e (emitente)'; }
+  else if(adto&&adto.emissor){ cli=adto.emissor; fCli='Adiantamento (emissor)'; }
+  if(cli){ const c=lcasaNome(cli,ctx.clientes||[]); set('f_cliente',(c||cli).toUpperCase(),c?'ok':'conf',fCli+(c?(c!==cli?` · cadastrado como "${c}"`:''):' · cliente novo, confira o nome')); }
+
+  // produto: CIOT traz só a natureza genérica ("ARROZ") → CT-e é melhor; carta/contrato vêm antes do CT-e
+  const prod = (ctr&&ctr.produto)?{v:ctr.produto,f:nomeK}:(cte&&cte.produto)?{v:cte.produto,f:'CT-e'}:(ciot&&ciot.produto)?{v:ciot.produto,f:'CIOT'}:null;
+  if(prod) set('f_produto',prod.v,'ok',prod.f);
+  const o=lmelhorCidade([K&&K.origem&&{v:K.origem,f:nomeK},cte&&cte.origem&&{v:cte.origem,f:'CT-e'}]);
+  const d=lmelhorCidade([K&&K.destino&&{v:K.destino,f:nomeK},cte&&cte.destino&&{v:cte.destino,f:'CT-e'}]);
+  if(o) set('f_origem',o.v,'ok',o.f); if(d) set('f_destino',d.v,'ok',d.f);
+
+  // placa / motorista
+  const placas=[...new Set([...(K&&K.placas||[]),...(cte?cte.placas:[]),...(adto?adto.placas:[])])];
+  if(placas.length){ const cad=(ctx.placas||[]).map(lplaca);
+    const p=placas.find(x=>cad.includes(x))||placas[0];
+    set('f_placa',p,cad.includes(p)?'ok':'conf',(K&&K.placas&&K.placas.length?nomeK:cte&&cte.placas.length?'CT-e':'Adiantamento')+(cad.includes(p)?'':' · placa não cadastrada, confira'));
+    out._carreta=placas.filter(x=>x!==p); }
+  const mot=(K&&K.motorista)||(cte&&cte.motorista);
+  if(mot){ const fm=K&&K.motorista?nomeK:'CT-e'; const c=lcasaNome(mot,ctx.motoristas||[]);
+    if(c) set('f_motorista',c,'ok',`${fm} · "${mot}"`);
+    else set('f_motorista',mot.toUpperCase(),'conf','motorista não cadastrado: confira o nome (a comissão usa o nome cadastrado)'); }
+
+  // datas
+  const carreg=(ciot&&ciot.inicio)||(ctr&&ctr.emissao)||(cte&&cte.emissao);
+  set('f_carreg',carreg,'ok',ciot&&ciot.inicio?'CIOT (início)':ctr&&ctr.emissao?nomeK+' (emissão)':'CT-e (emissão)');
+  const ent=(ctr&&ctr.entrega)||(cte&&cte.entrega);
+  if(ent) set('f_descarreg',ent,'conf',(ctr&&ctr.entrega?nomeK:'CT-e')+': previsão de descarga, confirme quando descarregar');
+
+  // valores
+  const kg=(K&&K.pesoKg)||(cte&&cte.pesoKg);
+  if(kg) set('f_peso',+(kg/1000).toFixed(3),'ok',K&&K.pesoKg?nomeK:'CT-e');
+  let total=null, fTot='';
+  if(K&&K.total){ total=K.total; fTot=nomeK+' (valor contratado)'; }
+  else if(cte&&cteNosso&&cte.total){ total=cte.total; fTot='CT-e próprio'; }
+  if(total) set('f_total',total,'ok',fTot);
+  if(cte&&!cteNosso&&cte.total) notas.push(`O CT-e ${cte.cte||''} foi emitido por ${cte.emitente||'outra transportadora'}: o valor dele (${fmtR(cte.total)}) é o frete cobrado de ${cte.tomador||'o tomador'}, não o nosso. ${K?'Usei o valor '+(K.doc==='CIOT'?'do CIOT':K.modelo==='Carta frete'?'da carta frete':'do contrato de frete')+'.':'Anexe o CIOT / carta frete / contrato ou digite o valor combinado.'}`);
+  if(K&&K.preco){ set('f_preco',K.preco,'ok',nomeK+' (R$/t)');
+    if(total&&kg){ const calc=K.preco*kg/1000; if(Math.abs(calc-total)>Math.max(1,total*0.005)) notas.push(`Preço × peso dá ${fmtR(calc)}, mas o valor total do documento é ${fmtR(total)}. Confira o preço combinado.`); } }
+  else if(total&&kg){ const pt=+(total/(kg/1000)).toFixed(2); set('f_preco',pt,'conf','calculado: total ÷ peso, confira com o combinado com o motorista'); }
+
+  // parcelas, descontos e pagamento
+  let parc=[];
+  if(K&&K.doc==='CONTRATO') parc=K.parcelas.map(p=>({...p}));
+  else if(ciot&&ciot.parcelas.length) parc=ciot.parcelas.map((p,i,a)=>({tipo:a.length===1?'SALDO':(i===0?'ANTECIPACAO':(i===a.length-1?'SALDO':'PARCELA')),valor:p.valor,previsao:p.previsao}));
+  if(adto&&adto.valor){ const a=parc.find(p=>p.tipo==='ANTECIPACAO'&&Math.abs(p.valor-adto.valor)<0.01);
+    if(a){ if(adto.data) a.previsao=adto.data; } else if(!parc.length) parc.push({tipo:'ANTECIPACAO',valor:adto.valor,previsao:adto.data});
+    else notas.push(`O adiantamento anexado (${fmtR(adto.valor)}) não bate com o adiantamento do contrato.`); }
+  if(parc.length) out._parcelas=parc;
+  const desc=(K&&K.descontos)||[];
+  const dPed=desc.find(x=>/ped[áa]gio/i.test(x.obs));
+  if(dPed&&K&&K.preco&&total) notas.push(`O preço de ${fmtR(K.preco)}/t já inclui o pedágio (${fmtR(dPed.valor)}), que vem no cartão e entrou como desconto. Com isso, a comissão é calculada sobre ${fmtR(total)}, pedágio incluído.`);
+  if(desc.length){ out._descontos=desc.length<=2?desc:[desc[0],{obs:desc.slice(1).map(x=>x.obs).join(' + '),valor:+desc.slice(1).reduce((s,x)=>s+x.valor,0).toFixed(2)}]; }
+  const ult=parc[parc.length-1];
+  if(ult&&ult.previsao) set('f_pagamento',ult.previsao,K&&K.saldoEstimado?'conf':'ok',K&&K.saldoEstimado?`estimado: descarga + ${K.saldoEstimado} dias (prazo do contrato)`:(nomeK||'CIOT')+' (data do último pagamento)');
+  else if(ult) notas.push('O documento não traz a data de pagamento do saldo. Preencha quando souber.');
+
+  // observação
+  const obs=[]; const nCte=(cte&&cte.cte)||(ciot&&ciot.cte)||(ctr&&ctr.cteRef);
+  if(nCte) obs.push('CT-e '+nCte+(cte&&!cteNosso&&cte.emitente?` (${cte.emitente})`:''));
+  const nCiot=(ciot&&ciot.ciot)||(ctr&&ctr.ciot)||(cte&&cte.ciot); if(nCiot) obs.push('CIOT '+nCiot);
+  if(ctr&&ctr.numero) obs.push('Contrato '+ctr.numero);
+  if(ctr&&ctr.nf) obs.push('NF '+ctr.nf);
+  if(out._carreta&&out._carreta.length) obs.push('Carreta '+out._carreta.join(', '));
+  const ped=(ciot&&ciot.pedagio)||(ctr&&ctr.pedagio)||(cte&&cte.pedagio);
+  if(ped && !(desc.some(x=>/ped[áa]gio/i.test(x.obs)))) obs.push('Vale-pedágio '+fmtR(ped));
+  const rem=(ctr&&ctr.remetente)||(cte&&cte.remetente), dst=(ctr&&ctr.destinatario)||(cte&&cte.destinatario)||(ctr&&ctr.tomador);
+  if(rem&&dst) obs.push(`${rem} → ${dst}`); else if(dst) obs.push('Destinatário: '+dst);
+  if(obs.length) out._obs=obs.join(' · ');
+  out._ref={ciot:nCiot, cte:nCte};
+
+  if(K&&K.contratadoDoc&&K.contratadoDoc!==FOCO_CNPJ) notas.push(`Atenção: o contratado no ${nomeK} não é a Foco Logística.`);
+  if(ciot&&cte&&ciot.cte&&cte.cte&&ciot.cte!==cte.cte) notas.push(`O CIOT cita o CT-e ${ciot.cte}, mas o CT-e anexado é o ${cte.cte}. Confira se são da mesma viagem.`);
+  if(K&&cte&&K.motorista&&cte.motorista&&lnorm(K.motorista)!==lnorm(cte.motorista)) notas.push(`Motorista diferente entre ${nomeK} (${K.motorista}) e CT-e (${cte.motorista}). Confira se são da mesma viagem.`);
+  if(adto&&ctr&&adto.contrato&&ctr.numero&&!ctr.numero.startsWith(adto.contrato)) notas.push(`O adiantamento é do contrato ${adto.contrato}, e o contrato anexado é o ${ctr.numero}.`);
+  out._notas=notas;
+  return out;
+}
+function fmtR(v){ return (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
+
+
+/* ----- integração com o formulário ----- */
+const CAMPOS_AUTO=['f_cliente','f_produto','f_origem','f_destino','f_placa','f_motorista','f_carreg','f_descarreg','f_pagamento','f_peso','f_preco','f_total'];
+let autoAtivo=false;
+function autoSel(input){ const fs=[...input.files]; input.value=''; autoProcessar(fs); }
+function autoDrop(ev){ ev.preventDefault(); ev.currentTarget.classList.remove('drag-over'); const fs=ev.dataTransfer&&ev.dataTransfer.files; if(fs&&fs.length) autoProcessar([...fs]); }
+async function autoProcessar(files){
+  if(!files.length) return;
+  const rep=$('auto-rep'); rep.style.display='block'; rep.className='auto-rep'; rep.innerHTML='<span class="spin-mini"></span> Lendo documentos…';
+  // os arquivos também ficam como anexos do frete
+  let room=5-(pendingFreteAnexos.length+keepFreteAnexos.length);
+  for(const f of files){ if(room<=0) break; if(!pendingFreteAnexos.some(p=>p.name===f.name&&p.size===f.size)){ pendingFreteAnexos.push(f); room--; } }
+  renderFreteChips();
+  const docs=[], avisos=[];
+  for(const f of files){
+    if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){ avisos.push(`${esc(f.name)}: anexado, mas só PDF é lido automaticamente.`); continue; }
+    try{ const t=await pdfTextoPosDeFile(f); const d=lerDocFrete(t);
+      if(d) docs.push(d); else avisos.push(`${esc(f.name)}: não reconheci o modelo do documento (anexado mesmo assim).`);
+    }catch(e){ console.error(e); avisos.push(`${esc(f.name)}: erro ao ler o PDF.`); }
+  }
+  if(!docs.length){ rep.className='auto-rep bad'; rep.innerHTML=(avisos.join('<br>')||'Nenhum documento reconhecido.'); return; }
+  const res=montarFrete(docs,{clientes:clientesBD.map(c=>c.nome),motoristas:motoristasBD.map(m=>m.nome),placas:caminhoesBD.map(c=>c.placa)});
+  aplicarAuto(res,docs,avisos);
+}
+function aplicarAuto(res,docs,avisos){
+  autoAtivo=true; autoLimparMarcas();
+  const notas=[...res._notas];
+  for(const id of CAMPOS_AUTO){
+    const el=$(id), r=res[id]; if(!el) continue;
+    const atual=String(el.value||'').trim();
+    if(r){
+      const novo=String(r.valor);
+      if(!atual){ el.value=novo; autoMarcar(id,r.status,r.fonte); }
+      else if(atual.toUpperCase()===novo.toUpperCase() || (el.type==='number'&&Math.abs(parseFloat(atual)-parseFloat(novo))<0.005)) autoMarcar(id,r.status,r.fonte);
+      else autoMarcar(id,'conf',`mantido o que você digitou; o documento diz "${novo}"`);
+    } else if(atual) autoMarcar(id,'ok','preenchido por você');
+    else autoMarcar(id,'falta','não encontrado nos documentos: preencha');
+  }
+  // parcelas: substitui só se as linhas estiverem vazias
+  if(res._parcelas&&res._parcelas.length&&!lerParcelas().length){ $('parcelas-box').innerHTML=''; res._parcelas.forEach(p=>addParcela(p.tipo,p.valor.toFixed(2),p.previsao)); }
+  $('parcelas-box').classList.toggle('auto-falta-box',!lerParcelas().length);
+  // descontos (só se estiverem vazios)
+  if(res._descontos&&!(parseFloat($('f_desc1').value)||0)&&!(parseFloat($('f_desc2').value)||0)){
+    res._descontos.forEach((d,i)=>{ const n=i+1; $('f_desc'+n).value=d.valor.toFixed(2); $('f_desc'+n+'_obs').value=d.obs; autoMarcar('f_desc'+n,'ok','lido do documento'); }); }
+  // observação
+  if(res._obs){ const o=$('f_obs'); if(!o.value.trim()) o.value=res._obs; else if(!o.value.includes(res._obs)) o.value=o.value.trim()+'\n'+res._obs; }
+  atualizarSoma();
+  // duplicidade
+  const ref=res._ref||{};
+  const dup=fretesBD.filter(f=>f.id!==editingFrete && f.observacao && ((ref.ciot&&f.observacao.includes(ref.ciot)) || (ref.cte&&new RegExp('CT-e '+ref.cte+'\\b').test(f.observacao))));
+  if(dup.length) notas.unshift(`Já existe ${dup.map(f=>f.codigo).join(', ')} com este ${ref.ciot&&dup.some(f=>f.observacao.includes(ref.ciot))?'CIOT':'CT-e'}. Confira se não é duplicado.`);
+  // relatório
+  const n={ok:0,conf:0,falta:0}; CAMPOS_AUTO.forEach(id=>{ const c=$(id)&&$(id).closest('.field'); if(!c)return; if(c.classList.contains('auto-falta'))n.falta++; else if(c.classList.contains('auto-conf'))n.conf++; else if(c.classList.contains('auto-ok'))n.ok++; });
+  const lidos=docs.map(d=>d.doc==='CIOT'?`CIOT ${esc(d.ciot||'')}`:d.doc==='CONTRATO'?`${esc(d.modelo)}${d.numero?' '+esc(d.numero):''}`:d.doc==='ADTO'?`Adiantamento ${esc(fmtR(d.valor))}`:`CT-e ${esc(d.cte||'')}`).join(' · ');
+  const rep=$('auto-rep'); rep.className='auto-rep '+(n.falta?'bad':'okk');
+  rep.innerHTML=`<div class="ar-top"><strong>Lido:</strong> ${lidos}</div>
+    <div class="ar-cont"><span class="ar-ok">✓ ${n.ok} lido${n.ok===1?'':'s'}</span><span class="ar-conf">◐ ${n.conf} para conferir</span><span class="ar-falta">✕ ${n.falta} faltando</span></div>
+    ${notas.concat(avisos).map(x=>`<div class="ar-nota">⚠ ${esc(x).replace(/&amp;/g,'&')}</div>`).join('')}`;
+  const prim=document.querySelector('.field.auto-falta input, .field.auto-falta select');
+  if(prim) prim.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function autoMarcar(id,status,fonte){
+  const f=$(id).closest('.field'); f.classList.remove('auto-ok','auto-conf','auto-falta'); f.classList.add('auto-'+status);
+  let s=f.querySelector('.auto-src'); if(!s){ s=document.createElement('span'); s.className='auto-src'; f.appendChild(s); }
+  s.textContent=fonte||'';
+}
+function autoLimparMarcas(){
+  document.querySelectorAll('.field.auto-ok,.field.auto-conf,.field.auto-falta').forEach(f=>f.classList.remove('auto-ok','auto-conf','auto-falta'));
+  document.querySelectorAll('.auto-src').forEach(s=>s.remove());
+  if($('parcelas-box')) $('parcelas-box').classList.remove('auto-falta-box');
+}
+function autoLimpar(){ autoAtivo=false; autoLimparMarcas(); const r=$('auto-rep'); if(r){ r.style.display='none'; r.innerHTML=''; } }
+// ao digitar num campo marcado, ele sai do vermelho (ou volta, se apagar)
+CAMPOS_AUTO.forEach(id=>{ const el=$(id); if(!el) return; ['input','change'].forEach(ev=>el.addEventListener(ev,()=>{
+  if(!autoAtivo) return; const f=el.closest('.field'); const vazio=!String(el.value||'').trim();
+  f.classList.remove('auto-ok','auto-conf','auto-falta'); f.classList.add(vazio?'auto-falta':'auto-ok');
+  const s=f.querySelector('.auto-src'); if(s) s.textContent=vazio?'preencha este campo':'preenchido por você';
+})); });
+document.addEventListener('input',e=>{ if(autoAtivo&&e.target.classList&&e.target.classList.contains('p-valor')) $('parcelas-box').classList.toggle('auto-falta-box',!lerParcelas().length); });
 
 /* ===================== NAV ===================== */
 function showView(v){
