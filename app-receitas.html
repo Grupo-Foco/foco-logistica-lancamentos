@@ -121,6 +121,9 @@ textarea{resize:vertical;min-height:60px;}
 .pmoney{font-family:'DM Sans',sans-serif;font-weight:600;font-size:14px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
 .pst{font-family:'DM Mono',monospace;font-size:11px;font-weight:700;}
 .pst.prev{color:var(--amber);} .pst.rec{color:var(--sucesso);}
+.vdif{font-family:'DM Mono',monospace;font-weight:700;margin-left:4px;} .vdif.neg{color:var(--erro);} .vdif.pos{color:var(--sucesso);}
+.prec{display:block;font-size:11px;color:var(--cinza);font-family:'DM Mono',monospace;margin-top:2px;}
+.rec-dif{font-size:12px;font-family:'DM Mono',monospace;margin-top:4px;min-height:16px;}
 .frete-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;padding-top:12px;border-top:1px solid var(--creme-dark);}
 .empty{text-align:center;padding:48px;color:var(--cinza);background:var(--branco);border-radius:var(--radius);box-shadow:var(--shadow);}
 
@@ -341,6 +344,8 @@ textarea{resize:vertical;min-height:60px;}
     <div style="padding:16px 20px;border-bottom:1px solid var(--creme-dark);font-family:'Syne',sans-serif;font-weight:700;color:var(--verde)">Registrar recebimento</div>
     <div style="padding:20px;display:flex;flex-direction:column;gap:14px">
       <div class="field"><label>Data do recebimento</label><input type="date" id="rec-data"></div>
+      <div class="field"><label>Valor recebido (R$)</label><input type="number" step="0.01" min="0" id="rec-valor" oninput="recDif()">
+        <div class="rec-dif" id="rec-dif"></div></div>
       <div class="field"><label>Conta / banco</label><select id="rec-conta"></select></div>
       <div class="field"><label>Comprovante (opcional)</label>
         <div class="anexo-box" id="box-rec" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="anexoDrop(event)">
@@ -556,6 +561,11 @@ function preencherListas(){
   $('flt-placa').innerHTML='<option value="">Todas</option>'+placas.map(p=>`<option>${esc(p)}</option>`).join('');
 }
 function parcelasDe(freteId){ return parcelasBD.filter(p=>p.frete_id===freteId); }
+// valor que de fato entrou: valor_recebido quando houve quebra/diferença; senão o valor previsto
+function valorRecebido(p){ return p.status!=='RECEBIDA'?0:(p.valor_recebido!=null&&p.valor_recebido!==''?+p.valor_recebido:+p.valor||0); }
+function difRecebido(p){ return p.status!=='RECEBIDA'?0:+(valorRecebido(p)-(+p.valor||0)).toFixed(2); }
+function colValorRecebido(){ return parcelasBD.some(p=>Object.prototype.hasOwnProperty.call(p,'valor_recebido')); }
+function fmtDif(v){ return (v<0?'−':'+')+money(Math.abs(v)); }
 function nextCodigo(){
   let max=0; fretesBD.forEach(f=>{const n=parseInt(String(f.codigo||'').replace(/\D/g,''))||0; if(n>max)max=n;});
   return 'FRETE-'+String(max+1).padStart(4,'0');
@@ -596,9 +606,10 @@ async function salvar(){
     await salvarCaminhaoSeNovo(placa);
     await salvarMotoristaSeNovo(header.motorista);
 
-    let freteId;
+    let freteId, antigas=[];
     if(editingFrete){
       await sb(`fretes?id=eq.${editingFrete}`,{method:'PATCH',body:JSON.stringify(header)});
+      antigas=parcelasDe(editingFrete).slice();
       await sb(`receita_parcelas?frete_id=eq.${editingFrete}`,{method:'DELETE'});
       freteId=editingFrete;
     }else{
@@ -606,10 +617,17 @@ async function salvar(){
       const r=await sb('fretes',{method:'POST',body:JSON.stringify(header)});
       freteId=r[0].id;
     }
-    const rows=parcelas.map(p=>({frete_id:freteId,tipo:p.tipo,valor:p.valor,previsao:p.previsao,status:'PREVISTA'}));
+    // parcela já recebida que continua com o mesmo tipo e valor mantém a baixa (data, conta, comprovante, valor recebido)
+    const usadas=new Set(), temCol=colValorRecebido();
+    const rows=parcelas.map((p,i)=>{ const row={frete_id:freteId,tipo:p.tipo,valor:p.valor,previsao:p.previsao,status:'PREVISTA'};
+      const igual=o=>o&&o.status==='RECEBIDA'&&!usadas.has(o.id)&&o.tipo===p.tipo&&Math.abs((+o.valor||0)-p.valor)<0.005;
+      const o=igual(antigas[i])?antigas[i]:antigas.find(igual);
+      if(o){ usadas.add(o.id); Object.assign(row,{status:'RECEBIDA',data_recebimento:o.data_recebimento,conta:o.conta,comprovante:o.comprovante||null}); if(temCol) row.valor_recebido=o.valor_recebido??null; }
+      return row; });
+    const perdidas=antigas.filter(o=>o.status==='RECEBIDA'&&!usadas.has(o.id));
     await sb('receita_parcelas',{method:'POST',body:JSON.stringify(rows)});
 
-    toast(editingFrete?'Frete atualizado.':'Frete cadastrado.'); setSync('online');
+    toast(editingFrete?(perdidas.length?`Frete atualizado. ${perdidas.length} recebimento(s) de parcela alterada voltaram para previsto.`:'Frete atualizado.'):'Frete cadastrado.',!!perdidas.length); setSync('online');
     limparForm(); await carregar(); showView('painel');
   }catch(e){ console.error(e); setSync('err'); toast('Erro ao salvar: '+e.message,true); }
   finally{ btn.disabled=false; btn.textContent=editingFrete?'✓ Atualizar frete':'✓ Salvar frete'; }
@@ -641,12 +659,14 @@ function _frPrev(f){
 }
 function renderLista(){
   const list=filtrar();
-  list.sort((a,b)=> _frPrev(b).localeCompare(_frPrev(a)) || (b.codigo||'').localeCompare(a.codigo||''));
+  // ordem de carregamento: mais recente primeiro (sem data de carregamento → usa a previsão)
+  const _dc=f=>f.data_carregamento?String(f.data_carregamento).slice(0,10):_frPrev(f);
+  list.sort((a,b)=> _dc(b).localeCompare(_dc(a)) || (b.codigo||'').localeCompare(a.codigo||''));
   // KPIs sobre o conjunto filtrado
   const ids=new Set(list.map(f=>f.id));
   const ps=parcelasBD.filter(p=>ids.has(p.frete_id));
   const aReceber=ps.filter(p=>p.status==='PREVISTA').reduce((s,p)=>s+(+p.valor||0),0);
-  const recebido=ps.filter(p=>p.status==='RECEBIDA').reduce((s,p)=>s+(+p.valor||0),0);
+  const recebido=ps.filter(p=>p.status==='RECEBIDA').reduce((s,p)=>s+valorRecebido(p),0);
   const totalFretes=list.reduce((s,f)=>s+(+f.valor_total||0),0);
   $('kpis').innerHTML=`
     <div class="kpi"><div class="l">Fretes</div><div class="v">${list.length}</div></div>
@@ -660,12 +680,13 @@ function renderLista(){
     const ps=parcelasDe(f.id);
     const stCls=f.status==='CONCLUIDO'?'concluido':f.status==='CANCELADO'?'cancelado':'andamento';
     const stLbl=f.status==='CONCLUIDO'?'CONCLUÍDO':f.status==='CANCELADO'?'CANCELADO':'EM ANDAMENTO';
-    const recebido=ps.filter(p=>p.status==='RECEBIDA').reduce((s,p)=>s+(+p.valor||0),0);
+    const recebido=ps.filter(p=>p.status==='RECEBIDA').reduce((s,p)=>s+valorRecebido(p),0);
+    const difTot=+ps.reduce((s,p)=>s+difRecebido(p),0).toFixed(2);
     const rows=ps.length? ps.map(p=>`<tr>
         <td><span class="ptag ${p.tipo==='ANTECIPACAO'?'ant':''}">${p.tipo==='ANTECIPACAO'?'Antecipação':p.tipo==='SALDO'?'Saldo':'Parcela'}</span></td>
         <td>${fdate(p.previsao)}</td>
         <td class="pmoney">${money(p.valor)}</td>
-        <td><span class="pst ${p.status==='RECEBIDA'?'rec':'prev'}">${p.status==='RECEBIDA'?'RECEBIDA '+(p.data_recebimento?fdate(p.data_recebimento):''):'PREVISTA'}</span></td>
+        <td><span class="pst ${p.status==='RECEBIDA'?'rec':'prev'}">${p.status==='RECEBIDA'?'RECEBIDA '+(p.data_recebimento?fdate(p.data_recebimento):''):'PREVISTA'}</span>${difRecebido(p)?`<span class="prec">recebido ${money(valorRecebido(p))}<span class="vdif ${difRecebido(p)<0?'neg':'pos'}">${fmtDif(difRecebido(p))}</span></span>`:''}</td>
         <td style="text-align:right">${p.status==='PREVISTA'
             ? `<button class="btn btn-sm btn-primary" onclick="abrirReceber(${p.id})">Receber</button>`
             : `${p.comprovante?`<button type="button" class="ai-ver" style="margin-right:8px" onclick="verAnexoPath('${esc(p.comprovante)}','Comprovante')">👁 ver</button>`:''}<button class="btn btn-sm btn-ghost" onclick="estornar(${p.id})">Estornar</button>`}</td>
@@ -676,7 +697,7 @@ function renderLista(){
         <div><div class="frete-cli">${esc(f.cliente||'—')}</div>
           <div class="frete-rota">${f.origem||f.destino?`<b>${esc(f.origem||'?')}</b> → <b>${esc(f.destino||'?')}</b> · `:''}${esc(f.placa||'')}${f.produto?' · '+esc(f.produto):''}</div></div>
         <span class="badge ${stCls}">${stLbl}</span>
-        <div class="frete-val"><div class="vt">${money(f.valor_total)}</div><div class="vs">recebido ${money(recebido)}</div></div>
+        <div class="frete-val"><div class="vt">${money(f.valor_total)}</div><div class="vs">recebido ${money(recebido)}${difTot?`<span class="vdif ${difTot<0?'neg':'pos'}">(${fmtDif(difTot)})</span>`:''}</div></div>
       </div>
       <div class="frete-body">
         <table class="ptable"><thead><tr><th>Parcela</th><th>Previsão</th><th>Valor</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>
@@ -695,17 +716,26 @@ const CONTAS=['LOG BB','JOAO PF','IVAN PF','LOG BRADESCO','LOG CEF'];
 function contaOptions(sel){ return CONTAS.map(c=>`<option${sel===c?' selected':''}>${c}</option>`).join(''); }
 function abrirReceber(id){
   receberId=id; $('rec-data').value=new Date().toISOString().slice(0,10);
+  const pp=parcelasBD.find(x=>x.id===id); recPrevisto=pp?+pp.valor||0:0; $('rec-valor').value=recPrevisto.toFixed(2); recDif();
   $('rec-conta').innerHTML=contaOptions('LOG BB'); $('rec-conta').value='LOG BB';
   $('rec-anexo').value=''; pendingRec=null; renderRecChip(); $('recOverlay').style.display='flex';
 }
+let recPrevisto=0;
+function recDif(){ const v=parseFloat($('rec-valor').value), el=$('rec-dif');
+  if(isNaN(v)){ el.textContent=''; return; } const d=+(v-recPrevisto).toFixed(2);
+  el.innerHTML=`previsto ${money(recPrevisto)}`+(d?` · diferença <span class="vdif ${d<0?'neg':'pos'}">${fmtDif(d)}</span>`:' · sem diferença'); }
 function fecharReceber(){ $('recOverlay').style.display='none'; receberId=null; }
 async function confirmarReceber(){
   const data=$('rec-data').value; if(!data){ toast('Informe a data.',true); return; }
   const conta=$('rec-conta').value||null; const file=pendingRec;
+  const vRec=+(parseFloat($('rec-valor').value)||0).toFixed(2);
+  if(!(vRec>0)){ toast('Informe o valor recebido.',true); return; }
+  if(vRec!==recPrevisto && !colValorRecebido()){ toast('Falta rodar o SQL add-valor-recebido.sql no Supabase para gravar valor diferente do previsto.',true); return; }
   const btn=$('rec-btn'); btn.disabled=true; btn.textContent='Salvando…'; setSync('sync');
   try{
     let comp=null; if(file) comp=await uploadAnexo(file,'recebimentos');
     const patch={status:'RECEBIDA',data_recebimento:data,conta}; if(comp) patch.comprovante=comp;
+    if(vRec!==recPrevisto) patch.valor_recebido=vRec; else if(colValorRecebido()) patch.valor_recebido=null;
     await sb(`receita_parcelas?id=eq.${receberId}`,{method:'PATCH',body:JSON.stringify(patch)});
     toast('Recebimento registrado.'); setSync('online'); fecharReceber(); await carregar();
   }catch(e){ setSync('err'); toast('Erro: '+e.message,true); }
@@ -714,7 +744,7 @@ async function confirmarReceber(){
 async function estornar(id){
   if(!confirm('Estornar este recebimento (voltar para previsto)?')) return;
   setSync('sync');
-  try{ await sb(`receita_parcelas?id=eq.${id}`,{method:'PATCH',body:JSON.stringify({status:'PREVISTA',data_recebimento:null,conta:null})}); toast('Estornado.'); setSync('online'); await carregar(); }
+  try{ await sb(`receita_parcelas?id=eq.${id}`,{method:'PATCH',body:JSON.stringify(Object.assign({status:'PREVISTA',data_recebimento:null,conta:null},colValorRecebido()?{valor_recebido:null}:{}))}); toast('Estornado.'); setSync('online'); await carregar(); }
   catch(e){ setSync('err'); toast('Erro ao estornar.',true); }
 }
 async function concluir(id){ await patchFrete(id,{status:'CONCLUIDO'},'Frete concluído.'); }
@@ -781,11 +811,18 @@ async function loadFirst(urls){ let err; for(const u of urls){ try{ await loadSc
 async function ensurePdfjs(){ if(window.pdfjsLib) return window.pdfjsLib;
   const u=await loadFirst(CDN_PDF); const w=u.includes('cdnjs')?CDN_PDFW[1]:CDN_PDFW[0];
   window.pdfjsLib.GlobalWorkerOptions.workerSrc=w; return window.pdfjsLib; }
-async function pdfTextoPosDeFile(file){ const lib=await ensurePdfjs(); const doc=await lib.getDocument({data:await file.arrayBuffer()}).promise; const out=[];
-  for(let p=1;p<=doc.numPages;p++){ const pg=await doc.getPage(p); const tc=await pg.getTextContent(); const L={};
-    tc.items.forEach(it=>{ const y=Math.round(it.transform[5]); (L[y]=L[y]||[]).push({x:it.transform[4],s:it.str}); });
-    out.push(Object.keys(L).map(Number).sort((a,b)=>b-a).map(y=>L[y].sort((a,b)=>a.x-b.x).map(o=>o.s).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n')); }
-  return out.join('\n'); }
+// agrupa os textos do PDF em linhas. tol=0: mesma altura arredondada (padrão);
+// tol=2: junta itens a até 2 pt (tabelas levemente desalinhadas, ex.: contrato HUB CIOT)
+function linhasPorAltura(items,tol){
+  const its=items.filter(it=>it.str&&it.str.trim()).map(it=>({x:it.transform[4],y:tol?it.transform[5]:Math.round(it.transform[5]),s:it.str})).sort((a,b)=>b.y-a.y||a.x-b.x);
+  const linhas=[]; let cur=null;
+  for(const it of its){ if(!cur||cur.y-it.y>(tol||0)){ cur={y:it.y,its:[]}; linhas.push(cur); } cur.its.push(it); }
+  return linhas.map(l=>l.its.sort((a,b)=>a.x-b.x).map(o=>o.s).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n');
+}
+// devolve [texto exato, texto com tolerância de 2 pt]
+async function pdfTextosDeFile(file){ const lib=await ensurePdfjs(); const doc=await lib.getDocument({data:await file.arrayBuffer()}).promise; const a=[],b=[];
+  for(let p=1;p<=doc.numPages;p++){ const tc=await (await doc.getPage(p)).getTextContent(); a.push(linhasPorAltura(tc.items,0)); b.push(linhasPorAltura(tc.items,2)); }
+  return [a.join('\n'),b.join('\n')]; }
 
 function lnum(s){ return s==null?null:parseFloat(String(s).replace(/\./g,'').replace(',','.')); }
 function ldata(s){ const m=String(s||'').match(/(\d{2})\/(\d{2})\/(\d{2,4})/); if(!m) return null; const a=m[3].length===2?'20'+m[3]:m[3]; return `${a}-${m[2]}-${m[1]}`; }
@@ -938,7 +975,48 @@ function lerAdto(t){
   return r;
 }
 
-function lerDocFrete(t){
+// Contrato de Transporte Rodoviário com tabela de valores (operadora HUB CIOT; ex.: Rodoagro)
+function lerHubCiot(t,tTol){
+  const r={doc:'CONTRATO',modelo:'Contrato de frete'}; let m;
+  const L=t.split('\n').map(x=>x.trim()); const depois=rx=>{ const i=L.findIndex(l=>rx.test(l)); return i>=0?(L[i+1]||''):''; };
+  if((m=t.match(/CIOT:\s*(\d{10,})/))) r.ciot=m[1];
+  if((m=depois(/^Contratante\s+CNPJ/i).match(/^(.+?)\s+([\d./-]{14,})$/))) r.contratante=m[1].trim();
+  if((m=depois(/^Contratado \(Propriet/i).match(/([\d./-]{14,})\s*$/))) r.contratadoDoc=lsoDig(m[1]);
+  if((m=depois(/^Motorista\s+CPF/i).match(/^([A-ZÀ-Ú][A-ZÀ-Ú ]+?)\s+\d{3}\.?\d{3}\.?\d{3}-?\d{2}/))) r.motorista=m[1].trim();
+  r.placas=lplacas(depois(/Placa do cavalo/i));
+  const iR=L.findIndex(l=>/^Remetente\s+Destinat/i.test(l));
+  if(iR>=0){ const w=L[iR+1].split(' '), h=w.length/2;
+    if(w.length%2===0 && w.slice(0,h).join(' ')===w.slice(h).join(' ')) r.remetente=w.slice(0,h).join(' ');
+    for(let k=iR+1;k<=iR+3;k++){ if((m=(L[k]||'').match(/^(.+?\s-\s[A-Z]{2})\s+(.+?\s-\s[A-Z]{2})$/))){ r.origem=m[1]; break; } } }
+  const coleta=depois(/^Local de Coleta\s+Local de Entrega/i);
+  if(coleta){ const ent=(r.remetente&&coleta.startsWith(r.remetente))?coleta.slice(r.remetente.length).trim():''; if(ent){ r.destino=ent; r.destinatario=ent; r.destinoConf='local de entrega do contrato: confira a cidade'; } }
+  const lp=L.find(l=>/\b(Menor|Maior) Peso\b|\bPeso (Sa[íi]da|Chegada)\b/i.test(l)&&!/Quantidade|Pr\.Kg/i.test(l));
+  if(lp) r.produto=lp.replace(/\s+(Menor|Maior) Peso\b.*$|\s+Peso (Sa[íi]da|Chegada)\b.*$/i,'').replace(/[\d.,\s]+$/,'').trim()||null;
+  const bQ=lbloco(t,/Quantidade/,/Preco p\/ Ton/); const qs=[...bQ.matchAll(/\b\d{1,3}(?:\.\d{3})*,\d{2,3}\b/g)].map(x=>lnum(x[0]));
+  if(qs.length){ const q=Math.max(...qs); r.pesoKg=q<200?q*1000:q; }
+  // tabela de valores: cabeçalho + linha de números (texto com tolerância, porque o PDF desalinha 1 pt)
+  const T=(tTol||t).split('\n').map(x=>x.trim()); const iH=T.findIndex(l=>/Saldo S\/Quebra/i.test(l)&&/Preco p\/ Ton/i.test(l));
+  if(iH>=0){ const H=T[iH];
+    const COLS=[['preco',/Preco p\/ Ton/i],['frete',/Valor do Frete/i],['adt1',/Adiantamento 1/i],['adt2',/Adiantamento 2/i],['seguro',/\(-\)\s*Seguro/i],['sest',/\(-\)\s*SEST/i],['outros',/\(-\)\s*Outros Desc/i],['pedagio',/Ped[áa]gio/i],['inss',/\(-\)\s*INSS/i],['irrf',/\(-\)\s*IRRF/i],['saldo',/Saldo S\/Quebra/i]]
+      .map(([k,rx])=>({k,i:H.search(rx)})).filter(c=>c.i>=0).sort((a,b)=>a.i-b.i);
+    const nums=[...(T[iH+1]||'').matchAll(/-?\d{1,3}(?:\.\d{3})*,\d{2}/g)].map(x=>lnum(x[0]));
+    if(nums.length===COLS.length){ const v={}; COLS.forEach((c,j)=>v[c.k]=nums[j]);
+      r.preco=v.preco; r.total=v.frete; r.pedagio=v.pedagio||null;
+      r.descontos=[['Seguro de carga',v.seguro],['SEST/SENAT',v.sest],['Outros descontos',v.outros],['INSS',v.inss],['IRRF',v.irrf]].filter(x=>x[1]>0).map(([obs,valor])=>({obs,valor}));
+      r.parcelas=[]; if(v.adt1>0) r.parcelas.push({tipo:'ANTECIPACAO',valor:v.adt1,previsao:null}); if(v.adt2>0) r.parcelas.push({tipo:'PARCELA',valor:v.adt2,previsao:null}); if(v.saldo>0) r.parcelas.push({tipo:'SALDO',valor:v.saldo,previsao:null});
+      const soma=r.parcelas.reduce((s,p)=>s+p.valor,0)+r.descontos.reduce((s,d)=>s+d.valor,0);
+      if(Math.abs(soma-r.total)>0.05) r.aviso=`No contrato, adiantamentos + saldo + descontos dão ${fmtR(soma)}, e o valor do frete é ${fmtR(r.total)}. Confira as parcelas.`;
+    } else r.aviso='Não consegui ler a tabela de valores do contrato. Preencha valor e parcelas.'; }
+  if(!r.parcelas) { r.parcelas=[]; r.descontos=[]; }
+  if((m=t.match(/(\d{2}\/\d{2}\/\d{4})\s+\d{2}:\d{2}/))) r.emissao=ldata(m[1]);
+  if(r.parcelas[0]&&r.parcelas[0].tipo==='ANTECIPACAO') r.parcelas[0].previsao=r.emissao||null;
+  if((m=t.match(/CTe S[ée]?r?(?:ie)?\.?\/N[ºo°]:\s*\d+\s*\/\s*(\d+)/i))) r.cteRef=m[1];
+  if((m=t.match(/N[ºo°] Notas Fiscais\s*\n\s*(\d+)/))) r.nf=m[1];
+  return r;
+}
+
+function lerDocFrete(t,tTol){
+  if(/Contrato de Transporte Rodovi[áa]rio/i.test(t) && /Preco p\/ Ton/i.test(t)) return lerHubCiot(t,tTol);
   if(/DECLARA[ÇC][ÃA]O DE OPERA[ÇC][ÃA]O DE TRANSPORTE|N[ÚU]MERO DO CIOT/i.test(t)) return lerCIOT(t);
   if(/CONTRATO DE PRESTA[ÇC][ÃA]O DE SERVI[ÇC]O DE TRANSPORTE/i.test(t)) return lerContrato(t);
   if(/(RECIBO|CARTA)\s+(DE\s+)?FRETE/i.test(t) && /FRETE TON/i.test(t)) return lerCarta(t);
@@ -988,7 +1066,7 @@ function montarFrete(docs,ctx){
   if(prod) set('f_produto',prod.v,'ok',prod.f);
   const o=lmelhorCidade([K&&K.origem&&{v:K.origem,f:nomeK},cte&&cte.origem&&{v:cte.origem,f:'CT-e'}]);
   const d=lmelhorCidade([K&&K.destino&&{v:K.destino,f:nomeK},cte&&cte.destino&&{v:cte.destino,f:'CT-e'}]);
-  if(o) set('f_origem',o.v,'ok',o.f); if(d) set('f_destino',d.v,'ok',d.f);
+  if(o) set('f_origem',o.v,'ok',o.f); if(d) set('f_destino',d.v,(K&&K.destinoConf&&!(cte&&cte.destino))?'conf':'ok',(K&&K.destinoConf&&!(cte&&cte.destino))?K.destinoConf:d.f);
 
   // placa / motorista
   const placas=[...new Set([...(K&&K.placas||[]),...(cte?cte.placas:[]),...(adto?adto.placas:[])])];
@@ -1055,6 +1133,7 @@ function montarFrete(docs,ctx){
   if(ciot&&cte&&ciot.cte&&cte.cte&&ciot.cte!==cte.cte) notas.push(`O CIOT cita o CT-e ${ciot.cte}, mas o CT-e anexado é o ${cte.cte}. Confira se são da mesma viagem.`);
   if(K&&cte&&K.motorista&&cte.motorista&&lnorm(K.motorista)!==lnorm(cte.motorista)) notas.push(`Motorista diferente entre ${nomeK} (${K.motorista}) e CT-e (${cte.motorista}). Confira se são da mesma viagem.`);
   if(adto&&ctr&&adto.contrato&&ctr.numero&&!ctr.numero.startsWith(adto.contrato)) notas.push(`O adiantamento é do contrato ${adto.contrato}, e o contrato anexado é o ${ctr.numero}.`);
+  if(K&&K.aviso) notas.push(K.aviso);
   out._notas=notas;
   return out;
 }
@@ -1076,7 +1155,7 @@ async function autoProcessar(files){
   const docs=[], avisos=[];
   for(const f of files){
     if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){ avisos.push(`${esc(f.name)}: anexado, mas só PDF é lido automaticamente.`); continue; }
-    try{ const t=await pdfTextoPosDeFile(f); const d=lerDocFrete(t);
+    try{ const [t,tTol]=await pdfTextosDeFile(f); const d=lerDocFrete(t,tTol);
       if(d) docs.push(d); else avisos.push(`${esc(f.name)}: não reconheci o modelo do documento (anexado mesmo assim).`);
     }catch(e){ console.error(e); avisos.push(`${esc(f.name)}: erro ao ler o PDF.`); }
   }
