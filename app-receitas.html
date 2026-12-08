@@ -123,6 +123,14 @@ textarea{resize:vertical;min-height:60px;}
 .pst.prev{color:var(--amber);} .pst.rec{color:var(--sucesso);}
 .vdif{font-family:'DM Mono',monospace;font-weight:700;margin-left:4px;} .vdif.neg{color:var(--erro);} .vdif.pos{color:var(--sucesso);}
 .prec{display:block;font-size:11px;color:var(--cinza);font-family:'DM Mono',monospace;margin-top:2px;}
+.obs-box{margin-top:12px;border-top:1px dashed var(--creme-dark);padding-top:12px;}
+.obs-item{display:flex;gap:10px;align-items:baseline;font-size:13px;padding:5px 0;border-bottom:1px solid var(--creme);}
+.obs-item .om{font-family:'DM Mono',monospace;font-size:11px;color:var(--cinza);white-space:nowrap;}
+.obs-item .ot{flex:1;color:var(--verde-dark,#27401f);white-space:pre-wrap;word-break:break-word;}
+.obs-item .ox{border:none;background:none;color:var(--cinza);cursor:pointer;font-size:14px;padding:0 4px;} .obs-item .ox:hover{color:var(--erro);}
+.obs-add{display:flex;gap:8px;margin-top:8px;} .obs-add input{flex:1;padding:8px 11px;border:1px solid var(--cinza-light);border-radius:8px;font:inherit;font-size:13px;background:#fff;}
+.obs-ult{font-size:12px;color:var(--cinza);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}
+.obs-vazio{font-size:12px;color:var(--cinza);}
 .rec-dif{font-size:12px;font-family:'DM Mono',monospace;margin-top:4px;min-height:16px;}
 .frete-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;padding-top:12px;border-top:1px solid var(--creme-dark);}
 .empty{text-align:center;padding:48px;color:var(--cinza);background:var(--branco);border-radius:var(--radius);box-shadow:var(--shadow);}
@@ -542,14 +550,15 @@ function preencherSaldo(){
 async function carregar(){
   setSync('sync'); showLoading(true);
   try{
-    const [fr,pa,cl,ca,mo]=await Promise.all([
+    const [fr,pa,cl,ca,mo,ob]=await Promise.all([
       sb('fretes?order=created_at.desc&limit=2000'),
       sb('receita_parcelas?order=previsao.asc&limit=8000').catch(()=>[]),
       sb('clientes?order=nome.asc&limit=3000').catch(()=>[]),
       sb('caminhoes?order=placa.asc&limit=2000').catch(()=>[]),
       sb('motoristas?order=nome.asc&limit=2000').catch(()=>[]),
+      sb('frete_observacoes?order=created_at.asc&limit=10000').then(r=>{ obsTabelaOk=true; return r; }).catch(()=>{ obsTabelaOk=false; return []; }),
     ]);
-    fretesBD=fr||[]; parcelasBD=pa||[]; clientesBD=cl||[]; caminhoesBD=ca||[]; motoristasBD=mo||[];
+    fretesBD=fr||[]; parcelasBD=pa||[]; clientesBD=cl||[]; caminhoesBD=ca||[]; motoristasBD=mo||[]; obsBD=ob||[];
     preencherListas(); renderLista(); setSync('online');
   }catch(e){ console.error(e); setSync('err'); toast('Erro ao carregar.',true); }
   finally{ showLoading(false); }
@@ -561,6 +570,32 @@ function preencherListas(){
   $('flt-placa').innerHTML='<option value="">Todas</option>'+placas.map(p=>`<option>${esc(p)}</option>`).join('');
 }
 function parcelasDe(freteId){ return parcelasBD.filter(p=>p.frete_id===freteId); }
+/* ---- observações do frete (histórico de anotações: cheque, carta frete, ligações…) ---- */
+let obsBD=[], obsTabelaOk=true; const obsAbertos=new Set();
+function obsDe(freteId){ return obsBD.filter(o=>o.frete_id===freteId); }
+function obsQuando(ts){ if(!ts) return ''; const d=new Date(ts); const p=n=>String(n).padStart(2,'0'); return `${p(d.getDate())}/${p(d.getMonth()+1)} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+function obsHtml(f){
+  const os=obsDe(f.id), aberto=obsAbertos.has(f.id);
+  if(!aberto){ const u=os[os.length-1]; return u?`<div class="obs-ult" onclick="toggleObs(${f.id})" title="ver todas">💬 ${esc(obsQuando(u.created_at))} · ${esc(u.texto)}</div>`:''; }
+  const lista=os.length?os.map(o=>`<div class="obs-item"><span class="om">${esc(obsQuando(o.created_at))}${o.usuario?' · '+esc(o.usuario):''}</span><span class="ot">${esc(o.texto)}</span>${(o.usuario===currentNome||hasPerm('excluir'))?`<button class="ox" title="apagar" onclick="apagarObs(${o.id},${f.id})">×</button>`:''}</div>`).join(''):'<div class="obs-vazio">Nenhuma observação ainda.</div>';
+  return `<div class="obs-box">${lista}
+    <div class="obs-add"><input id="obs-in-${f.id}" maxlength="500" placeholder="Ex.: antecipação recebida em cheque · liguei, falei com o João…" onkeydown="if(event.key==='Enter'){event.preventDefault();addObs(${f.id});}">
+    <button class="btn btn-sm btn-primary" onclick="addObs(${f.id})">Adicionar</button></div></div>`;
+}
+function toggleObs(id){ obsAbertos.has(id)?obsAbertos.delete(id):obsAbertos.add(id); renderLista(); if(obsAbertos.has(id)){ const i=$('obs-in-'+id); if(i) i.focus(); } }
+async function addObs(freteId){
+  const inp=$('obs-in-'+freteId); const texto=(inp&&inp.value||'').trim(); if(!texto) return;
+  if(!obsTabelaOk){ toast('Falta rodar o SQL add-frete-observacoes.sql no Supabase.',true); return; }
+  try{ setSync('sync'); const r=await sb('frete_observacoes',{method:'POST',body:JSON.stringify({frete_id:freteId,texto,usuario:currentNome||null})});
+    obsBD.push(r&&r[0]?r[0]:{id:Date.now(),frete_id:freteId,texto,usuario:currentNome,created_at:new Date().toISOString()});
+    setSync('online'); renderLista(); const i=$('obs-in-'+freteId); if(i) i.focus();
+  }catch(e){ console.error(e); setSync('err'); toast('Erro ao salvar observação: '+e.message,true); }
+}
+async function apagarObs(id,freteId){
+  if(!confirm('Apagar esta observação?')) return;
+  try{ await sb(`frete_observacoes?id=eq.${id}`,{method:'DELETE'}); obsBD=obsBD.filter(o=>o.id!==id); renderLista(); }
+  catch(e){ toast('Erro ao apagar: '+e.message,true); }
+}
 // valor que de fato entrou: valor_recebido quando houve quebra/diferença; senão o valor previsto
 function valorRecebido(p){ return p.status!=='RECEBIDA'?0:(p.valor_recebido!=null&&p.valor_recebido!==''?+p.valor_recebido:+p.valor||0); }
 function difRecebido(p){ return p.status!=='RECEBIDA'?0:+(valorRecebido(p)-(+p.valor||0)).toFixed(2); }
@@ -706,7 +741,9 @@ function renderLista(){
           <button class="btn btn-sm btn-ghost" onclick="editarFrete(${f.id})">Editar</button>
           ${f.status!=='CONCLUIDO'?`<button class="btn btn-sm btn-marrom" onclick="concluir(${f.id})">Concluir frete</button>`:`<button class="btn btn-sm btn-ghost" onclick="reabrir(${f.id})">Reabrir</button>`}
           ${canDel?`<button class="btn btn-sm btn-danger" onclick="excluirFrete(${f.id})">Excluir</button>`:''}
+          <button class="btn btn-sm btn-ghost" onclick="toggleObs(${f.id})">💬 Observações${obsDe(f.id).length?' ('+obsDe(f.id).length+')':''}</button>
         </div>
+        ${obsHtml(f)}
       </div>
     </div>`;
   }).join('');

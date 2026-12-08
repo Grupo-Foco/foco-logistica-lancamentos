@@ -926,9 +926,9 @@ function preencherListas(){
 
 /* ===================== PARCELAS (editor) ===================== */
 function addMonthsISO(baseISO,i){ const d=new Date(baseISO+'T00:00'); d.setMonth(d.getMonth()+i); return d.toISOString().slice(0,10); }
-function onParcelasChange(){ gerarParcelas(); rateioSoma(); }
-function onVencChange(){ if((parseInt($('f_parcelas').value)||1)>1) gerarParcelas(); }
-function onValorChange(){ rateioSoma(); if((parseInt($('f_parcelas').value)||1)>1) resplitParcelas(); }
+function onParcelasChange(){ if(carneAtivo()){ var n=Math.max(1,parseInt($('f_parcelas').value)||1); if(n>1){ aplicarCarne(n); return; } var x=cbParcelas[cbIdx]; $('f_valor').value=(+x.valor||0).toFixed(2); if(x.venc) $('f_vencimento').value=dataUTCiso(x.venc); gerarParcelas(); rateioSoma(); return; } gerarParcelas(); rateioSoma(); }
+function onVencChange(){ if((parseInt($('f_parcelas').value)||1)>1 && !carneAtivo()) gerarParcelas(); }
+function onValorChange(){ rateioSoma(); if((parseInt($('f_parcelas').value)||1)>1 && !carneAtivo()) resplitParcelas(); }
 function gerarParcelas(){
   const n=Math.max(1,Math.min(36,parseInt($('f_parcelas').value)||1));
   const ed=$('parcelas-editor'), box=$('parcelas-rows'); if(!ed) return;
@@ -1060,7 +1060,7 @@ async function salvar(){
             acc=+(acc+v).toFixed(2);
             rows.push({...base, placa:x.placa, valor:v, vencimento:p.vencimento||venc, cg,
                        codigo_barras: cbLinhaParaVenc(p.vencimento||venc),
-                       documento: base.documento? base.documento+` (${i+1}/${eds.length})`: null});
+                       documento: base.documento? base.documento+` (${parcLabel(i,eds.length)})`: null});
           });
         });
       }
@@ -1081,7 +1081,7 @@ async function salvar(){
         const eds=lerParcelasEditor();
         eds.forEach((p,i)=>rows.push({...base, vencimento:p.vencimento||venc, valor:p.valor, cg,
                      codigo_barras: cbLinhaParaVenc(p.vencimento||venc),
-                     documento: base.documento? base.documento+` (${i+1}/${eds.length})`: null}));
+                     documento: base.documento? base.documento+` (${parcLabel(i,eds.length)})`: null}));
       }
       { const ins=await sb('despesas',{method:'POST',body:JSON.stringify(rows)}); _idSalvo=ins&&ins[0]?ins[0].id:null; }
       toast(n>1? `${n} parcelas lançadas.`:'Lançamento salvo.');
@@ -1607,11 +1607,11 @@ function renderCbPreview(){
   const p=cbParcelas[cbIdx]||cbParse(pendingCodigoBarras);
   let sel='';
   if(cbParcelas.length>1){
-    sel=`<select class="cb-sel" onchange="cbPick(this.value)">`+cbParcelas.map((x,i)=>`<option value="${i}" ${i===cbIdx?'selected':''}>Parcela ${i+1}/${cbParcelas.length} — venc ${cbFmtData(x.venc)} — ${money(x.valor)}</option>`).join('')+`</select>`;
+    sel=`<select class="cb-sel" onchange="cbPick(this.value)">`+cbParcelas.map((x,i)=>`<option value="${i}" ${i===cbIdx?'selected':''}>${i===0?'Todas, desde a':'A partir da'} parcela ${i+1}/${cbParcelas.length} — venc ${cbFmtData(x.venc)} — ${money(x.valor)}</option>`).join('')+`</select>`;
   }
   box.innerHTML=`
     <div class="cb-head">🏦 Código de barras detectado</div>
-    ${cbParcelas.length>1?`<div class="cb-msg">Carnê com ${cbParcelas.length} parcelas — selecionei a do vencimento mais próximo. Troque se precisar:</div>${sel}`:''}
+    ${cbParcelas.length>1?`<div class="cb-msg">Carnê com ${cbParcelas.length} parcelas — vou lançar ${cbParcelas.length-cbIdx>1?`as parcelas ${cbIdx+1} a ${cbParcelas.length} (um lançamento por boleto)`:`só a parcela ${cbIdx+1}`}. Se alguma já foi paga, escolha a partir de qual lançar:</div>${sel}`:''}
     <div class="cb-meta">Vencimento <b>${cbFmtData(p&&p.venc)}</b> · ${money(p?p.valor:0)}</div>
     <svg id="cb-svg-form" class="cb-svg"></svg>
     <div class="cb-linha">${cbFmtLinha(pendingCodigoBarras)}</div>
@@ -1623,7 +1623,7 @@ function renderCbPreview(){
   desenharBarcode('cb-svg-form', pendingCodigoBarras);
 }
 function cbPick(i){ cbIdx=+i; pendingCodigoBarras=cbParcelas[cbIdx].linha; renderCbPreview(); if(typeof aplicarBoletoNoForm==='function') aplicarBoletoNoForm(); }
-function cbLimpar(){ pendingCodigoBarras=''; cbParcelas=[]; cbIdx=0; const b=$('cb-preview'); if(b){ b.style.display='none'; b.innerHTML=''; } }
+function cbLimpar(){ const eraCarne=carneAtivo(); pendingCodigoBarras=''; cbParcelas=[]; cbIdx=0; if(eraCarne){ $('f_parcelas').value=1; gerarParcelas(); } const b=$('cb-preview'); if(b){ b.style.display='none'; b.innerHTML=''; } }
 
 /* ===================== LEITURA AUTOMÁTICA NF/BOLETO + DESTAQUE ===================== */
 var _docLido = false;
@@ -1742,8 +1742,37 @@ function boletoBeneficiario(t){
   if(o.forn) o.forn=o.forn.replace(/\s*-+\s*$/,'').replace(/\s+/g,' ').trim();
   return o;
 }
+// carnê: parcelas do boleto da selecionada em diante (a anterior pode já estar paga)
+function carneAtivo(){ return typeof cbParcelas!=='undefined' && Array.isArray(cbParcelas) && cbParcelas.length>1 && !$('f_parcelas').disabled; }
+function carneLista(n){ var l=cbParcelas.slice(cbIdx); return n?l.slice(0,n):l; }
+// monta o editor de parcelas com vencimento e valor reais de cada boleto do carnê
+function aplicarCarne(n){
+  var lista=carneLista(n); if(!lista.length) return;
+  var total=+lista.reduce(function(s,x){return s+(+x.valor||0);},0).toFixed(2);
+  if(lista[0].venc) setCampoDoc('f_vencimento', dataUTCiso(lista[0].venc), 'boleto');
+  var vEl=$('f_valor');
+  if(vEl.readOnly && $('rt-total')){ $('rt-total').value=total.toFixed(2); vEl.value=total.toFixed(2); }
+  else setCampoDoc('f_valor', total.toFixed(2), 'boleto');
+  $('f_parcelas').value=lista.length; gerarParcelas();
+  var rows=[...document.querySelectorAll('#parcelas-rows .parc-ed-row')];
+  rows.forEach(function(r,i){ var x=lista[i]; if(!x) return;
+    if(x.venc) r.querySelector('.pe-venc').value=dataUTCiso(x.venc);
+    r.querySelector('.pe-valor').value=(+x.valor||0).toFixed(2);
+    var pn=r.querySelector('.pnum'); if(pn) pn.textContent=(cbIdx+i+1)+'/'+cbParcelas.length; });
+  parcSoma(); if(typeof rateioSoma==='function') rateioSoma();
+}
+// rótulo do documento: numeração do carnê (2/3, 3/3) quando veio de carnê
+function parcLabel(i,n){ return carneAtivo()&&n===carneLista().length ? (cbIdx+i+1)+'/'+cbParcelas.length : (i+1)+'/'+n; }
 function aplicarBoletoNoForm(){
   var p = (typeof cbParcelas!=='undefined' && cbParcelas) ? cbParcelas[cbIdx] : null; if(!p) return;
+  if(carneAtivo()){
+    aplicarCarne();
+    if(_ultBoletoBenef){
+      var fo=document.getElementById('f_fornecedor'); if(fo && !fo.value && _ultBoletoBenef.forn) setCampoDoc('f_fornecedor', _ultBoletoBenef.forn, 'boleto');
+      var cn=document.getElementById('f_cnpj'); if(cn && !cn.value && _ultBoletoBenef.cnpj) setCampoDoc('f_cnpj', _ultBoletoBenef.cnpj, 'boleto');
+    }
+    _docLido=true; marcarCamposDoc(); return;
+  }
   if(p.venc) setCampoDoc('f_vencimento', dataUTCiso(p.venc), 'boleto');
   var vEl=document.getElementById('f_valor');
   if(p.valor!=null && vEl && !vEl.readOnly) setCampoDoc('f_valor', Number(p.valor).toFixed(2), 'boleto');
