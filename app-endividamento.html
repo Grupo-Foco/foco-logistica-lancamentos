@@ -246,6 +246,8 @@ async function carregar(){
   finally{ showLoading(false); }
 }
 function parcelasDe(id){ return parcelasBD.filter(p=>p.divida_id===id); }
+const pagasAbertas=new Set();
+function togglePagas(id){ pagasAbertas.has(id)?pagasAbertas.delete(id):pagasAbertas.add(id); renderLista(); }
 
 async function salvar(){
   const desc=$('f_desc').value.trim(), total=parseFloat($('f_total').value)||0;
@@ -263,7 +265,11 @@ async function salvar(){
     header.anexo=anexoPath;
     let id;
     if(editing){
+      const o=dividasBD.find(x=>x.id===editing)||{};
+      const mudouParcelas = Math.abs((+o.valor_total||0)-total)>=0.005 || (+o.qtd_parcelas||1)!==n || String(o.data_inicio||'').slice(0,10)!==inicio;
+      if(mudouParcelas && parcelasDe(editing).some(p=>p.status==='PAGO') && !confirm('Valor, nº de parcelas ou 1º vencimento mudou: as parcelas serão recriadas e as baixas já feitas serão perdidas. Continuar?')){ return; }
       await sb(`endividamento?id=eq.${editing}`,{method:'PATCH',body:JSON.stringify(header)});
+      if(!mudouParcelas){ toast('Dívida atualizada (parcelas mantidas).'); setSync('online'); limparForm(); await carregar(); showView('painel'); return; }
       await sb(`endividamento_parcelas?divida_id=eq.${editing}`,{method:'DELETE'});
       id=editing;
     }else{
@@ -308,7 +314,9 @@ function renderLista(){
     const ps=parcelasDe(d.id); const pagas=ps.filter(p=>p.status==='PAGO').length;
     const pago=ps.filter(p=>p.status==='PAGO').reduce((s,p)=>s+(+p.valor||0),0);
     const stCls=d.status==='QUITADO'?'quitado':'ativo'; const stLbl=d.status==='QUITADO'?'QUITADO':'ATIVO';
-    const rows=ps.map(p=>`<tr>
+    const mostraPagas=pagasAbertas.has(d.id);
+    const visiveis=ps.filter(p=>mostraPagas||p.status!=='PAGO');
+    const rows=visiveis.map(p=>`<tr>
       <td class="mono">${p.numero}/${ps.length}</td>
       <td>${fdate(p.vencimento)}</td>
       <td class="pmoney">${money(p.valor)}</td>
@@ -326,6 +334,8 @@ function renderLista(){
         <div class="div-val"><div class="vt">${money(d.valor_total)}</div><div class="vs">pago ${money(pago)}</div></div>
       </div>
       <div class="div-body">
+        ${pagas?`<button class="btn btn-sm btn-ghost" style="margin-bottom:8px" onclick="togglePagas(${d.id})">${mostraPagas?'▴ esconder':'▾ ver'} ${pagas} parcela(s) paga(s)</button>`:''}
+        ${d.observacao?`<div class="div-sub" style="margin:0 0 10px;white-space:pre-wrap">${esc(d.observacao)}</div>`:''}
         <table class="ptable"><thead><tr><th>Parcela</th><th>Vencimento</th><th>Valor</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>
         <div class="div-actions">
           ${d.anexo?`<a href="${publicUrl(d.anexo)}" target="_blank" class="btn btn-sm btn-ghost" style="text-decoration:none">📎 Contrato</a>`:''}
@@ -364,7 +374,7 @@ function editar(id){
   $('f_total').value=d.valor_total||''; $('f_parcelas').value=d.qtd_parcelas||1; $('f_taxa').value=d.taxa_juros||''; $('f_inicio').value=d.data_inicio||'';
   $('f_obs').value=d.observacao||''; pendingAnexo=null; $('f_anexo').value=''; _boxSet($('f_anexo')); if(d.anexo) $('anexo-info').textContent='📎 anexo atual — envie outro para substituir';
   $('btnSalvar').textContent='✓ Atualizar dívida'; showView('novo'); window.scrollTo({top:0});
-  toast('Atenção: salvar recria as parcelas desta dívida.');
+  toast('Mudar valor, nº de parcelas ou 1º vencimento recria as parcelas; o resto mantém as baixas.');
 }
 function limparForm(){
   editing=null; $('form-title').textContent='Nova dívida';
