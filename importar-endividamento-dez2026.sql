@@ -1,6 +1,10 @@
+alter table endividamento add column if not exists saldo_quitacao numeric(14,2);
+alter table endividamento add column if not exists data_quitacao date;
+notify pgrst, 'reload schema';
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'PACCAR CDC 520700007', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'PACCAR CDC 520700007', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
   where not exists (select 1 from endividamento where descricao = 'PACCAR CDC 520700007')
   returning id
 )
@@ -69,9 +73,11 @@ from h, (values
   (60,17676.30,'2028-11-01',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 358145.05, data_quitacao = '2026-12-03' where descricao = 'PACCAR CDC 520700007' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'PACCAR CDC 521630002', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'PACCAR CDC 521630002', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
   where not exists (select 1 from endividamento where descricao = 'PACCAR CDC 521630002')
   returning id
 )
@@ -140,9 +146,11 @@ from h, (values
   (60,17676.30,'2028-11-01',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 358145.05, data_quitacao = '2026-12-03' where descricao = 'PACCAR CDC 521630002' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'PACCAR CDC 522720005', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'PACCAR CDC 522720005', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
   where not exists (select 1 from endividamento where descricao = 'PACCAR CDC 522720005')
   returning id
 )
@@ -211,9 +219,11 @@ from h, (values
   (60,17676.30,'2028-11-01',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 358145.05, data_quitacao = '2026-12-03' where descricao = 'PACCAR CDC 522720005' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Financiamento Bradesco 291470565', 'Bradesco', null, 1229838.60, 60, 1.33, '2023-12-07', 'ATIVO', 'Valor financiado R$ 845.000,00. Taxa ~1,33% a.m. estimada (o extrato não separa juros). Veículo não informado. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento; vencimento no dia 07.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Financiamento Bradesco 291470565', 'Bradesco', null, 1229838.60, 60, 1.33, '2023-12-07', 'ATIVO', 'Valor financiado R$ 845.000,00. Taxa ~1,33% a.m. estimada (o extrato não separa juros). Veículo não informado. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento; vencimento no dia 07. Saldo para quitação: valor para antecipar todas as parcelas na posição de 10/12/2026.', 'Importação', 408009.19, '2026-12-10'
   where not exists (select 1 from endividamento where descricao = 'Financiamento Bradesco 291470565')
   returning id
 )
@@ -282,9 +292,11 @@ from h, (values
   (60,20497.31,'2028-11-07',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 408009.19, data_quitacao = '2026-12-10' where descricao = 'Financiamento Bradesco 291470565' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Financiamento Bradesco 291461150', 'Bradesco', null, 1229838.60, 60, 1.33, '2023-12-07', 'ATIVO', 'Valor financiado R$ 845.000,00. Taxa ~1,33% a.m. estimada (o extrato não separa juros). Veículo não informado. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento; vencimento no dia 07.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Financiamento Bradesco 291461150', 'Bradesco', null, 1229838.60, 60, 1.33, '2023-12-07', 'ATIVO', 'Valor financiado R$ 845.000,00. Taxa ~1,33% a.m. estimada (o extrato não separa juros). Veículo não informado. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento; vencimento no dia 07. Saldo para quitação: valor para antecipar todas as parcelas na posição de 10/12/2026.', 'Importação', 408009.19, '2026-12-10'
   where not exists (select 1 from endividamento where descricao = 'Financiamento Bradesco 291461150')
   returning id
 )
@@ -353,9 +365,11 @@ from h, (values
   (60,20497.31,'2028-11-07',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 408009.19, data_quitacao = '2026-12-10' where descricao = 'Financiamento Bradesco 291461150' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Rodotrem basculante (…022388)', 'Bradesco Consórcios', null, 33884.32, 18, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2733/488, 2755/580. Chassi 9ADB0902PRA022388. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Rodotrem basculante (…022388)', 'Bradesco Consórcios', null, 33884.32, 18, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2733/488, 2755/580. Chassi 9ADB0902PRA022388. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação', 33884.32, '2026-12-07'
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Rodotrem basculante (…022388)')
   returning id
 )
@@ -382,9 +396,11 @@ from h, (values
   (18,977.86,'2028-06-14',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 33884.32, data_quitacao = '2026-12-07' where descricao = 'Consórcio Bradesco – Rodotrem basculante (…022388)' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Rodotrem basculante (…022387)', 'Bradesco Consórcios', null, 34985.97, 18, null, '2027-01-14', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2773/69, 2776/353. Chassi 9ADB0902PRA022387. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Rodotrem basculante (…022387)', 'Bradesco Consórcios', null, 34985.97, 18, null, '2027-01-14', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2773/69, 2776/353. Chassi 9ADB0902PRA022387. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação', 34985.97, '2026-12-07'
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Rodotrem basculante (…022387)')
   returning id
 )
@@ -411,9 +427,11 @@ from h, (values
   (18,1943.58,'2028-06-14',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 34985.97, data_quitacao = '2026-12-07' where descricao = 'Consórcio Bradesco – Rodotrem basculante (…022387)' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Dolly (…022386)', 'Bradesco Consórcios', null, 17316.95, 18, null, '2027-01-14', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2779/43. Chassi 9ADM0452PRA022386. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Dolly (…022386)', 'Bradesco Consórcios', null, 17316.95, 18, null, '2027-01-14', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2779/43. Chassi 9ADM0452PRA022386. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação', 17316.95, '2026-12-07'
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Dolly (…022386)')
   returning id
 )
@@ -440,9 +458,11 @@ from h, (values
   (18,962.10,'2028-06-14',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 17316.95, data_quitacao = '2026-12-07' where descricao = 'Consórcio Bradesco – Dolly (…022386)' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Rodotrem basculante (…023407)', 'Bradesco Consórcios', null, 35449.14, 19, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2780/297, 2786/724. Chassi 9ADB0902PRA023407. Cota quitada: 2785/471. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Rodotrem basculante (…023407)', 'Bradesco Consórcios', null, 35449.14, 19, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2780/297, 2786/724. Chassi 9ADB0902PRA023407. Cota quitada: 2785/471. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação', 35449.14, '2026-12-07'
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Rodotrem basculante (…023407)')
   returning id
 )
@@ -470,9 +490,11 @@ from h, (values
   (19,928.85,'2028-07-12',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 35449.14, data_quitacao = '2026-12-07' where descricao = 'Consórcio Bradesco – Rodotrem basculante (…023407)' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Graneleiro Randon 3E (…541509)', 'Bradesco Consórcios', null, 1793.85, 1, null, '2026-12-10', 'QUITADO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2795/295. Chassi 9ADG0942RRM541509. Cota quitada: 2791/147. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Graneleiro Randon 3E (…541509)', 'Bradesco Consórcios', null, 1793.85, 1, null, '2026-12-10', 'QUITADO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2795/295. Chassi 9ADG0942RRM541509. Cota quitada: 2791/147. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação', null, null
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Graneleiro Randon 3E (…541509)')
   returning id
 )
@@ -483,8 +505,8 @@ from h, (values
 ) as v(numero, valor, venc, pag, st);
 
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Dolly (…023409)', 'Bradesco Consórcios', null, 18648.99, 19, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2804/573. Chassi 9ADM0452PRA023409. Cota quitada: 2801/386. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Dolly (…023409)', 'Bradesco Consórcios', null, 18648.99, 19, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2804/573. Chassi 9ADM0452PRA023409. Cota quitada: 2801/386. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação', 18648.99, '2026-12-07'
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Dolly (…023409)')
   returning id
 )
@@ -512,9 +534,11 @@ from h, (values
   (19,981.45,'2028-07-12',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 18648.99, data_quitacao = '2026-12-07' where descricao = 'Consórcio Bradesco – Dolly (…023409)' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Cotas sem bem vinculado', 'Bradesco Consórcios', null, 72125.16, 19, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2808/459, 3660/141, 3672/94. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora. 2808/459 e 3672/94 ainda não contempladas. 3660/141 contemplada em 12/08/2026 (lance R$ 15.800) com crédito de R$ 76.693,35 ainda não usado. Fora desta dívida: canceladas 3105/301 e 3109/564 (R$ 31.676,71 cada, devolução até mar/2027) e 10535/138 (R$ 27.949,90 de devolução a receber).', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Cotas sem bem vinculado', 'Bradesco Consórcios', null, 72125.16, 19, null, '2027-01-12', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2808/459, 3660/141, 3672/94. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora. 2808/459 e 3672/94 ainda não contempladas. 3660/141 contemplada em 12/08/2026 (lance R$ 15.800) com crédito de R$ 76.693,35 ainda não usado. Fora desta dívida: canceladas 3105/301 e 3109/564 (R$ 31.676,71 cada, devolução até mar/2027) e 10535/138 (R$ 27.949,90 de devolução a receber).', 'Importação', 72125.16, '2026-12-07'
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Cotas sem bem vinculado')
   returning id
 )
@@ -542,9 +566,11 @@ from h, (values
   (19,1554.90,'2028-07-12',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
+update endividamento set saldo_quitacao = 72125.16, data_quitacao = '2026-12-07' where descricao = 'Consórcio Bradesco – Cotas sem bem vinculado' and saldo_quitacao is null;
+
 with h as (
-  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador)
-  select 'Consórcio Bradesco – Rodotrem basculante (…023408)', 'Bradesco Consórcios', null, 34969.34, 20, null, '2027-01-14', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2809/221, 3673/270. Chassi 9ADB0902PRA023408. Cota quitada: 2806/528. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação'
+  insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
+  select 'Consórcio Bradesco – Rodotrem basculante (…023408)', 'Bradesco Consórcios', null, 34969.34, 20, null, '2027-01-14', 'ATIVO', 'Consórcio Bradesco em nome de Ivan Alves Silva. Cotas em aberto: 2809/221, 3673/270. Chassi 9ADB0902PRA023408. Cota quitada: 2806/528. Valor da parcela estimado (saldo devedor ÷ parcelas que faltam, relatório de 07/12/2026); conferir pelo boleto. Só as parcelas que faltam foram importadas; as cotas de máquinas (pessoa física) ficaram de fora.', 'Importação', 34969.34, '2026-12-07'
   where not exists (select 1 from endividamento where descricao = 'Consórcio Bradesco – Rodotrem basculante (…023408)')
   returning id
 )
@@ -573,4 +599,6 @@ from h, (values
   (20,898.84,'2028-08-14',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
-select id, descricao, valor_total, qtd_parcelas from endividamento where lancador = 'Importação' order by id;
+update endividamento set saldo_quitacao = 34969.34, data_quitacao = '2026-12-07' where descricao = 'Consórcio Bradesco – Rodotrem basculante (…023408)' and saldo_quitacao is null;
+
+select id, descricao, valor_total, qtd_parcelas, saldo_quitacao, data_quitacao from endividamento where lancador = 'Importação' order by id;

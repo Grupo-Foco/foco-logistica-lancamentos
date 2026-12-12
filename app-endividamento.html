@@ -59,7 +59,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--verde-light);} textar
 .div-top{display:flex;align-items:center;gap:14px;padding:16px 20px;border-bottom:1px solid var(--creme-dark);flex-wrap:wrap;}
 .div-cod{font-family:'DM Mono',monospace;font-weight:600;color:var(--marrom-dark);background:var(--creme);padding:3px 10px;border-radius:6px;font-size:12px;}
 .div-desc{font-weight:700;font-size:16px;} .div-sub{font-size:13px;color:var(--cinza);}
-.div-val{margin-left:auto;text-align:right;} .div-val .vt{font-family:'Syne',sans-serif;font-weight:800;font-size:18px;color:var(--verde);} .div-val .vs{font-size:11px;color:var(--cinza);font-family:'DM Mono',monospace;}
+.div-val{margin-left:auto;text-align:right;} .div-val .vt{font-family:'Syne',sans-serif;font-weight:800;font-size:18px;color:var(--verde);} .div-val .vs{font-size:11px;color:var(--cinza);font-family:'DM Mono',monospace;} .div-val .vq{font-size:12px;color:var(--marrom-dark,#5a4030);font-family:'DM Mono',monospace;font-weight:700;margin-top:2px;}
 .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;font-family:'DM Mono',monospace;}
 .badge.ativo{background:var(--amber-bg);color:var(--amber);} .badge.quitado{background:#dcecdf;color:var(--sucesso);}
 .div-body{padding:8px 20px 16px;}
@@ -124,6 +124,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--verde-light);} textar
           <div class="field"><label>Nº de parcelas <span class="req">★</span></label><input type="number" min="1" max="120" id="f_parcelas" value="12"></div>
           <div class="field"><label>Taxa de juros (% a.m.)</label><input type="number" step="0.01" id="f_taxa" placeholder="0,00"></div>
           <div class="field"><label>1º vencimento <span class="req">★</span></label><input type="date" id="f_inicio"></div>
+          <div class="field"><label>Saldo para quitação (R$)</label><input type="number" step="0.01" min="0" id="f_quit" placeholder="valor informado pelo banco"></div>
+          <div class="field"><label>Data da simulação</label><input type="date" id="f_quit_data"></div>
         </div>
       </div>
       <div class="section">
@@ -246,6 +248,10 @@ async function carregar(){
   finally{ showLoading(false); }
 }
 function parcelasDe(id){ return parcelasBD.filter(p=>p.divida_id===id); }
+// saldo para quitação informado pelo banco (colunas saldo_quitacao/data_quitacao, add em importar-endividamento-dez2026.sql)
+function colQuitacao(){ return dividasBD.some(d=>Object.prototype.hasOwnProperty.call(d,'saldo_quitacao')); }
+function saldoAPagar(id){ return parcelasDe(id).filter(p=>p.status==='A_PAGAR').reduce((s,p)=>s+(+p.valor||0),0); }
+function saldoQuitacao(d){ if(d.status==='QUITADO') return 0; return d.saldo_quitacao!=null&&d.saldo_quitacao!==''?+d.saldo_quitacao:saldoAPagar(d.id); }
 const pagasAbertas=new Set();
 function togglePagas(id){ pagasAbertas.has(id)?pagasAbertas.delete(id):pagasAbertas.add(id); renderLista(); }
 
@@ -258,6 +264,9 @@ async function salvar(){
   const header={ descricao:desc, credor:$('f_credor').value.trim()||null, placa:$('f_placa').value.trim().toUpperCase()||null,
     valor_total:total, qtd_parcelas:n, taxa_juros:parseFloat($('f_taxa').value)||null, data_inicio:inicio,
     observacao:$('f_obs').value.trim()||null, lancador:currentNome };
+  const qv=$('f_quit').value, qd=$('f_quit_data').value;
+  if(colQuitacao()){ header.saldo_quitacao=qv!==''?+parseFloat(qv).toFixed(2):null; header.data_quitacao=qd||null; }
+  else if(qv!==''){ toast('Falta rodar o SQL importar-endividamento-dez2026.sql (colunas de quitação) no Supabase.',true); return; }
   const btn=$('btnSalvar'); btn.disabled=true; btn.textContent='Salvando…'; setSync('sync');
   try{
     let anexoPath = editing ? ((dividasBD.find(x=>x.id===editing)||{}).anexo||null) : null;
@@ -306,7 +315,8 @@ function renderLista(){
     <div class="kpi"><div class="l">Dívidas</div><div class="v">${list.length}</div></div>
     <div class="kpi"><div class="l">Valor contratado</div><div class="v">${money(total)}</div></div>
     <div class="kpi amber"><div class="l">Saldo devedor</div><div class="v">${money(saldo)}</div></div>
-    <div class="kpi green"><div class="l">Já pago</div><div class="v">${money(pago)}</div></div>`;
+    <div class="kpi green"><div class="l">Já pago</div><div class="v">${money(pago)}</div></div>
+    <div class="kpi"><div class="l">Saldo para quitação</div><div class="v">${money(list.reduce((s,d)=>s+saldoQuitacao(d),0))}</div></div>`;
   $('painel-sub').textContent=`${list.length} dívida(s)`;
   const box=$('dividas-box'); const canDel=hasPerm('excluir');
   if(!list.length){ box.innerHTML=`<div class="empty">Nenhuma dívida encontrada.</div>`; return; }
@@ -331,7 +341,7 @@ function renderLista(){
         <div><div class="div-desc">${esc(d.descricao||'—')}</div>
           <div class="div-sub">${d.credor?esc(d.credor):''}${d.placa?' · '+esc(d.placa):''}${d.taxa_juros?' · '+d.taxa_juros+'% a.m.':''} · ${pagas}/${ps.length} pagas</div></div>
         <span class="badge ${stCls}">${stLbl}</span>
-        <div class="div-val"><div class="vt">${money(d.valor_total)}</div><div class="vs">pago ${money(pago)}</div></div>
+        <div class="div-val"><div class="vt">${money(d.valor_total)}</div><div class="vs">pago ${money(pago)}</div>${d.status!=='QUITADO'?`<div class="vs">a pagar ${money(saldoAPagar(d.id))}</div>${d.saldo_quitacao!=null&&d.saldo_quitacao!==''?`<div class="vq">quitação ${money(d.saldo_quitacao)}${d.data_quitacao?' em '+fdate(d.data_quitacao):''}</div>`:''}`:''}</div>
       </div>
       <div class="div-body">
         ${pagas?`<button class="btn btn-sm btn-ghost" style="margin-bottom:8px" onclick="togglePagas(${d.id})">${mostraPagas?'▴ esconder':'▾ ver'} ${pagas} parcela(s) paga(s)</button>`:''}
@@ -372,13 +382,13 @@ function editar(id){
   $('form-title').textContent='Editar dívida #'+id;
   $('f_desc').value=d.descricao||''; $('f_credor').value=d.credor||''; $('f_placa').value=d.placa||'';
   $('f_total').value=d.valor_total||''; $('f_parcelas').value=d.qtd_parcelas||1; $('f_taxa').value=d.taxa_juros||''; $('f_inicio').value=d.data_inicio||'';
-  $('f_obs').value=d.observacao||''; pendingAnexo=null; $('f_anexo').value=''; _boxSet($('f_anexo')); if(d.anexo) $('anexo-info').textContent='📎 anexo atual — envie outro para substituir';
+  $('f_obs').value=d.observacao||''; $('f_quit').value=d.saldo_quitacao??''; $('f_quit_data').value=d.data_quitacao||''; pendingAnexo=null; $('f_anexo').value=''; _boxSet($('f_anexo')); if(d.anexo) $('anexo-info').textContent='📎 anexo atual — envie outro para substituir';
   $('btnSalvar').textContent='✓ Atualizar dívida'; showView('novo'); window.scrollTo({top:0});
   toast('Mudar valor, nº de parcelas ou 1º vencimento recria as parcelas; o resto mantém as baixas.');
 }
 function limparForm(){
   editing=null; $('form-title').textContent='Nova dívida';
-  ['f_desc','f_credor','f_placa','f_total','f_taxa','f_inicio','f_obs'].forEach(id=>$(id).value=''); $('f_parcelas').value=12;
+  ['f_desc','f_credor','f_placa','f_total','f_taxa','f_inicio','f_obs','f_quit','f_quit_data'].forEach(id=>$(id).value=''); $('f_parcelas').value=12;
   pendingAnexo=null; if($('f_anexo')){$('f_anexo').value=''; _boxSet($('f_anexo'));}
   $('btnSalvar').textContent='✓ Salvar dívida';
 }
