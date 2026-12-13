@@ -2,10 +2,85 @@ alter table endividamento add column if not exists saldo_quitacao numeric(14,2);
 alter table endividamento add column if not exists data_quitacao date;
 notify pgrst, 'reload schema';
 
+with alvo as (
+  select id from endividamento where credor ilike 'paccar%' and regexp_replace(coalesce(observacao,''),'[^0-9]','','g') like '%520700007%' and coalesce(qtd_parcelas,0) <> 60 order by id limit 1
+), upd as (
+  update endividamento e set descricao = 'PACCAR CDC 520700007', credor = 'PACCAR Financial', placa = coalesce(e.placa, 'SDD5J67'), valor_total = 1060578.00, qtd_parcelas = 60,
+    taxa_juros = 1.09, data_inicio = '2023-12-01', status = 'ATIVO', saldo_quitacao = 358145.05, data_quitacao = '2026-12-03',
+    observacao = 'Contrato 520700007. CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Caminhão DAF SDD5J67. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).' || E'\nCadastro anterior: ' || coalesce(e.observacao,'')
+  from alvo where e.id = alvo.id returning e.id
+), del as (
+  delete from endividamento_parcelas p using upd where p.divida_id = upd.id
+)
+insert into endividamento_parcelas (divida_id, numero, valor, vencimento, pagamento, status)
+select upd.id, v.numero, v.valor, v.venc::date, v.pag::date, v.st
+from upd, (values
+  (1,17676.30,'2023-12-01','2023-12-01','PAGO'),
+  (2,17676.30,'2024-01-01','2024-01-01','PAGO'),
+  (3,17676.30,'2024-02-01','2024-02-01','PAGO'),
+  (4,17676.30,'2024-03-01','2024-03-01','PAGO'),
+  (5,17676.30,'2024-04-01','2024-04-01','PAGO'),
+  (6,17676.30,'2024-05-01','2024-05-01','PAGO'),
+  (7,17676.30,'2024-06-01','2024-06-01','PAGO'),
+  (8,17676.30,'2024-07-01','2024-07-01','PAGO'),
+  (9,17676.30,'2024-08-01','2024-08-01','PAGO'),
+  (10,17676.30,'2024-09-01','2024-09-01','PAGO'),
+  (11,17676.30,'2024-10-01','2024-10-01','PAGO'),
+  (12,17676.30,'2024-11-01','2024-11-01','PAGO'),
+  (13,17676.30,'2024-12-01','2024-12-01','PAGO'),
+  (14,17676.30,'2025-01-01','2025-01-01','PAGO'),
+  (15,17676.30,'2025-02-01','2025-02-01','PAGO'),
+  (16,17676.30,'2025-03-01','2025-03-01','PAGO'),
+  (17,17676.30,'2025-04-01','2025-04-01','PAGO'),
+  (18,17676.30,'2025-05-01','2025-05-01','PAGO'),
+  (19,17676.30,'2025-06-01','2025-06-01','PAGO'),
+  (20,17676.30,'2025-07-01','2025-07-01','PAGO'),
+  (21,17676.30,'2025-08-01','2025-08-01','PAGO'),
+  (22,17676.30,'2025-09-01','2025-09-01','PAGO'),
+  (23,17676.30,'2025-10-01','2025-10-01','PAGO'),
+  (24,17676.30,'2025-11-01','2025-11-01','PAGO'),
+  (25,17676.30,'2025-12-01','2025-12-01','PAGO'),
+  (26,17676.30,'2026-01-01','2026-01-01','PAGO'),
+  (27,17676.30,'2026-02-01','2026-02-01','PAGO'),
+  (28,17676.30,'2026-03-01','2026-03-01','PAGO'),
+  (29,17676.30,'2026-04-01','2026-04-01','PAGO'),
+  (30,17676.30,'2026-05-01','2026-05-01','PAGO'),
+  (31,17676.30,'2026-06-01','2026-06-01','PAGO'),
+  (32,17676.30,'2026-07-01','2026-07-01','PAGO'),
+  (33,17676.30,'2026-08-01','2026-08-01','PAGO'),
+  (34,17676.30,'2026-09-01','2026-09-01','PAGO'),
+  (35,17676.30,'2026-10-01','2026-10-01','PAGO'),
+  (36,17676.30,'2026-11-01','2026-11-01','PAGO'),
+  (37,17676.30,'2026-12-01','2026-12-01','PAGO'),
+  (38,17676.30,'2027-01-01',null,'A_PAGAR'),
+  (39,17676.30,'2027-02-01',null,'A_PAGAR'),
+  (40,17676.30,'2027-03-01',null,'A_PAGAR'),
+  (41,17676.30,'2027-04-01',null,'A_PAGAR'),
+  (42,17676.30,'2027-05-01',null,'A_PAGAR'),
+  (43,17676.30,'2027-06-01',null,'A_PAGAR'),
+  (44,17676.30,'2027-07-01',null,'A_PAGAR'),
+  (45,17676.30,'2027-08-01',null,'A_PAGAR'),
+  (46,17676.30,'2027-09-01',null,'A_PAGAR'),
+  (47,17676.30,'2027-10-01',null,'A_PAGAR'),
+  (48,17676.30,'2027-11-01',null,'A_PAGAR'),
+  (49,17676.30,'2027-12-01',null,'A_PAGAR'),
+  (50,17676.30,'2028-01-01',null,'A_PAGAR'),
+  (51,17676.30,'2028-02-01',null,'A_PAGAR'),
+  (52,17676.30,'2028-03-01',null,'A_PAGAR'),
+  (53,17676.30,'2028-04-01',null,'A_PAGAR'),
+  (54,17676.30,'2028-05-01',null,'A_PAGAR'),
+  (55,17676.30,'2028-06-01',null,'A_PAGAR'),
+  (56,17676.30,'2028-07-01',null,'A_PAGAR'),
+  (57,17676.30,'2028-08-01',null,'A_PAGAR'),
+  (58,17676.30,'2028-09-01',null,'A_PAGAR'),
+  (59,17676.30,'2028-10-01',null,'A_PAGAR'),
+  (60,17676.30,'2028-11-01',null,'A_PAGAR')
+) as v(numero, valor, venc, pag, st);
+
 with h as (
   insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
-  select 'PACCAR CDC 520700007', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
-  where not exists (select 1 from endividamento where descricao = 'PACCAR CDC 520700007')
+  select 'PACCAR CDC 520700007', 'PACCAR Financial', 'SDD5J67', 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'Contrato 520700007. CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Caminhão DAF SDD5J67. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
+  where not exists (select 1 from endividamento where credor ilike 'paccar%' and regexp_replace(coalesce(observacao,''),'[^0-9]','','g') like '%520700007%')
   returning id
 )
 insert into endividamento_parcelas (divida_id, numero, valor, vencimento, pagamento, status)
@@ -73,12 +148,85 @@ from h, (values
   (60,17676.30,'2028-11-01',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
-update endividamento set saldo_quitacao = 358145.05, data_quitacao = '2026-12-03' where descricao = 'PACCAR CDC 520700007' and saldo_quitacao is null;
+with alvo as (
+  select id from endividamento where credor ilike 'paccar%' and regexp_replace(coalesce(observacao,''),'[^0-9]','','g') like '%521630002%' and coalesce(qtd_parcelas,0) <> 60 order by id limit 1
+), upd as (
+  update endividamento e set descricao = 'PACCAR CDC 521630002', credor = 'PACCAR Financial', placa = coalesce(e.placa, 'SDD5J07'), valor_total = 1060578.00, qtd_parcelas = 60,
+    taxa_juros = 1.09, data_inicio = '2023-12-01', status = 'ATIVO', saldo_quitacao = 358145.05, data_quitacao = '2026-12-03',
+    observacao = 'Contrato 521630002. CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Caminhão DAF SDD5J07. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).' || E'\nCadastro anterior: ' || coalesce(e.observacao,'')
+  from alvo where e.id = alvo.id returning e.id
+), del as (
+  delete from endividamento_parcelas p using upd where p.divida_id = upd.id
+)
+insert into endividamento_parcelas (divida_id, numero, valor, vencimento, pagamento, status)
+select upd.id, v.numero, v.valor, v.venc::date, v.pag::date, v.st
+from upd, (values
+  (1,17676.30,'2023-12-01','2023-12-01','PAGO'),
+  (2,17676.30,'2024-01-01','2024-01-01','PAGO'),
+  (3,17676.30,'2024-02-01','2024-02-01','PAGO'),
+  (4,17676.30,'2024-03-01','2024-03-01','PAGO'),
+  (5,17676.30,'2024-04-01','2024-04-01','PAGO'),
+  (6,17676.30,'2024-05-01','2024-05-01','PAGO'),
+  (7,17676.30,'2024-06-01','2024-06-01','PAGO'),
+  (8,17676.30,'2024-07-01','2024-07-01','PAGO'),
+  (9,17676.30,'2024-08-01','2024-08-01','PAGO'),
+  (10,17676.30,'2024-09-01','2024-09-01','PAGO'),
+  (11,17676.30,'2024-10-01','2024-10-01','PAGO'),
+  (12,17676.30,'2024-11-01','2024-11-01','PAGO'),
+  (13,17676.30,'2024-12-01','2024-12-01','PAGO'),
+  (14,17676.30,'2025-01-01','2025-01-01','PAGO'),
+  (15,17676.30,'2025-02-01','2025-02-01','PAGO'),
+  (16,17676.30,'2025-03-01','2025-03-01','PAGO'),
+  (17,17676.30,'2025-04-01','2025-04-01','PAGO'),
+  (18,17676.30,'2025-05-01','2025-05-01','PAGO'),
+  (19,17676.30,'2025-06-01','2025-06-01','PAGO'),
+  (20,17676.30,'2025-07-01','2025-07-01','PAGO'),
+  (21,17676.30,'2025-08-01','2025-08-01','PAGO'),
+  (22,17676.30,'2025-09-01','2025-09-01','PAGO'),
+  (23,17676.30,'2025-10-01','2025-10-01','PAGO'),
+  (24,17676.30,'2025-11-01','2025-11-01','PAGO'),
+  (25,17676.30,'2025-12-01','2025-12-01','PAGO'),
+  (26,17676.30,'2026-01-01','2026-01-01','PAGO'),
+  (27,17676.30,'2026-02-01','2026-02-01','PAGO'),
+  (28,17676.30,'2026-03-01','2026-03-01','PAGO'),
+  (29,17676.30,'2026-04-01','2026-04-01','PAGO'),
+  (30,17676.30,'2026-05-01','2026-05-01','PAGO'),
+  (31,17676.30,'2026-06-01','2026-06-01','PAGO'),
+  (32,17676.30,'2026-07-01','2026-07-01','PAGO'),
+  (33,17676.30,'2026-08-01','2026-08-01','PAGO'),
+  (34,17676.30,'2026-09-01','2026-09-01','PAGO'),
+  (35,17676.30,'2026-10-01','2026-10-01','PAGO'),
+  (36,17676.30,'2026-11-01','2026-11-01','PAGO'),
+  (37,17676.30,'2026-12-01','2026-12-01','PAGO'),
+  (38,17676.30,'2027-01-01',null,'A_PAGAR'),
+  (39,17676.30,'2027-02-01',null,'A_PAGAR'),
+  (40,17676.30,'2027-03-01',null,'A_PAGAR'),
+  (41,17676.30,'2027-04-01',null,'A_PAGAR'),
+  (42,17676.30,'2027-05-01',null,'A_PAGAR'),
+  (43,17676.30,'2027-06-01',null,'A_PAGAR'),
+  (44,17676.30,'2027-07-01',null,'A_PAGAR'),
+  (45,17676.30,'2027-08-01',null,'A_PAGAR'),
+  (46,17676.30,'2027-09-01',null,'A_PAGAR'),
+  (47,17676.30,'2027-10-01',null,'A_PAGAR'),
+  (48,17676.30,'2027-11-01',null,'A_PAGAR'),
+  (49,17676.30,'2027-12-01',null,'A_PAGAR'),
+  (50,17676.30,'2028-01-01',null,'A_PAGAR'),
+  (51,17676.30,'2028-02-01',null,'A_PAGAR'),
+  (52,17676.30,'2028-03-01',null,'A_PAGAR'),
+  (53,17676.30,'2028-04-01',null,'A_PAGAR'),
+  (54,17676.30,'2028-05-01',null,'A_PAGAR'),
+  (55,17676.30,'2028-06-01',null,'A_PAGAR'),
+  (56,17676.30,'2028-07-01',null,'A_PAGAR'),
+  (57,17676.30,'2028-08-01',null,'A_PAGAR'),
+  (58,17676.30,'2028-09-01',null,'A_PAGAR'),
+  (59,17676.30,'2028-10-01',null,'A_PAGAR'),
+  (60,17676.30,'2028-11-01',null,'A_PAGAR')
+) as v(numero, valor, venc, pag, st);
 
 with h as (
   insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
-  select 'PACCAR CDC 521630002', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
-  where not exists (select 1 from endividamento where descricao = 'PACCAR CDC 521630002')
+  select 'PACCAR CDC 521630002', 'PACCAR Financial', 'SDD5J07', 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'Contrato 521630002. CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Caminhão DAF SDD5J07. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
+  where not exists (select 1 from endividamento where credor ilike 'paccar%' and regexp_replace(coalesce(observacao,''),'[^0-9]','','g') like '%521630002%')
   returning id
 )
 insert into endividamento_parcelas (divida_id, numero, valor, vencimento, pagamento, status)
@@ -146,12 +294,85 @@ from h, (values
   (60,17676.30,'2028-11-01',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
 
-update endividamento set saldo_quitacao = 358145.05, data_quitacao = '2026-12-03' where descricao = 'PACCAR CDC 521630002' and saldo_quitacao is null;
+with alvo as (
+  select id from endividamento where credor ilike 'paccar%' and regexp_replace(coalesce(observacao,''),'[^0-9]','','g') like '%522720005%' and coalesce(qtd_parcelas,0) <> 60 order by id limit 1
+), upd as (
+  update endividamento e set descricao = 'PACCAR CDC 522720005', credor = 'PACCAR Financial', placa = coalesce(e.placa, 'SDD5J27'), valor_total = 1060578.00, qtd_parcelas = 60,
+    taxa_juros = 1.09, data_inicio = '2023-12-01', status = 'ATIVO', saldo_quitacao = 358145.05, data_quitacao = '2026-12-03',
+    observacao = 'Contrato 522720005. CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Caminhão DAF SDD5J27. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).' || E'\nCadastro anterior: ' || coalesce(e.observacao,'')
+  from alvo where e.id = alvo.id returning e.id
+), del as (
+  delete from endividamento_parcelas p using upd where p.divida_id = upd.id
+)
+insert into endividamento_parcelas (divida_id, numero, valor, vencimento, pagamento, status)
+select upd.id, v.numero, v.valor, v.venc::date, v.pag::date, v.st
+from upd, (values
+  (1,17676.30,'2023-12-01','2023-12-01','PAGO'),
+  (2,17676.30,'2024-01-01','2024-01-01','PAGO'),
+  (3,17676.30,'2024-02-01','2024-02-01','PAGO'),
+  (4,17676.30,'2024-03-01','2024-03-01','PAGO'),
+  (5,17676.30,'2024-04-01','2024-04-01','PAGO'),
+  (6,17676.30,'2024-05-01','2024-05-01','PAGO'),
+  (7,17676.30,'2024-06-01','2024-06-01','PAGO'),
+  (8,17676.30,'2024-07-01','2024-07-01','PAGO'),
+  (9,17676.30,'2024-08-01','2024-08-01','PAGO'),
+  (10,17676.30,'2024-09-01','2024-09-01','PAGO'),
+  (11,17676.30,'2024-10-01','2024-10-01','PAGO'),
+  (12,17676.30,'2024-11-01','2024-11-01','PAGO'),
+  (13,17676.30,'2024-12-01','2024-12-01','PAGO'),
+  (14,17676.30,'2025-01-01','2025-01-01','PAGO'),
+  (15,17676.30,'2025-02-01','2025-02-01','PAGO'),
+  (16,17676.30,'2025-03-01','2025-03-01','PAGO'),
+  (17,17676.30,'2025-04-01','2025-04-01','PAGO'),
+  (18,17676.30,'2025-05-01','2025-05-01','PAGO'),
+  (19,17676.30,'2025-06-01','2025-06-01','PAGO'),
+  (20,17676.30,'2025-07-01','2025-07-01','PAGO'),
+  (21,17676.30,'2025-08-01','2025-08-01','PAGO'),
+  (22,17676.30,'2025-09-01','2025-09-01','PAGO'),
+  (23,17676.30,'2025-10-01','2025-10-01','PAGO'),
+  (24,17676.30,'2025-11-01','2025-11-01','PAGO'),
+  (25,17676.30,'2025-12-01','2025-12-01','PAGO'),
+  (26,17676.30,'2026-01-01','2026-01-01','PAGO'),
+  (27,17676.30,'2026-02-01','2026-02-01','PAGO'),
+  (28,17676.30,'2026-03-01','2026-03-01','PAGO'),
+  (29,17676.30,'2026-04-01','2026-04-01','PAGO'),
+  (30,17676.30,'2026-05-01','2026-05-01','PAGO'),
+  (31,17676.30,'2026-06-01','2026-06-01','PAGO'),
+  (32,17676.30,'2026-07-01','2026-07-01','PAGO'),
+  (33,17676.30,'2026-08-01','2026-08-01','PAGO'),
+  (34,17676.30,'2026-09-01','2026-09-01','PAGO'),
+  (35,17676.30,'2026-10-01','2026-10-01','PAGO'),
+  (36,17676.30,'2026-11-01','2026-11-01','PAGO'),
+  (37,17676.30,'2026-12-01','2026-12-01','PAGO'),
+  (38,17676.30,'2027-01-01',null,'A_PAGAR'),
+  (39,17676.30,'2027-02-01',null,'A_PAGAR'),
+  (40,17676.30,'2027-03-01',null,'A_PAGAR'),
+  (41,17676.30,'2027-04-01',null,'A_PAGAR'),
+  (42,17676.30,'2027-05-01',null,'A_PAGAR'),
+  (43,17676.30,'2027-06-01',null,'A_PAGAR'),
+  (44,17676.30,'2027-07-01',null,'A_PAGAR'),
+  (45,17676.30,'2027-08-01',null,'A_PAGAR'),
+  (46,17676.30,'2027-09-01',null,'A_PAGAR'),
+  (47,17676.30,'2027-10-01',null,'A_PAGAR'),
+  (48,17676.30,'2027-11-01',null,'A_PAGAR'),
+  (49,17676.30,'2027-12-01',null,'A_PAGAR'),
+  (50,17676.30,'2028-01-01',null,'A_PAGAR'),
+  (51,17676.30,'2028-02-01',null,'A_PAGAR'),
+  (52,17676.30,'2028-03-01',null,'A_PAGAR'),
+  (53,17676.30,'2028-04-01',null,'A_PAGAR'),
+  (54,17676.30,'2028-05-01',null,'A_PAGAR'),
+  (55,17676.30,'2028-06-01',null,'A_PAGAR'),
+  (56,17676.30,'2028-07-01',null,'A_PAGAR'),
+  (57,17676.30,'2028-08-01',null,'A_PAGAR'),
+  (58,17676.30,'2028-09-01',null,'A_PAGAR'),
+  (59,17676.30,'2028-10-01',null,'A_PAGAR'),
+  (60,17676.30,'2028-11-01',null,'A_PAGAR')
+) as v(numero, valor, venc, pag, st);
 
 with h as (
   insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
-  select 'PACCAR CDC 522720005', 'PACCAR Financial', null, 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Veículo não identificado no extrato (provável caminhão DAF). Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
-  where not exists (select 1 from endividamento where descricao = 'PACCAR CDC 522720005')
+  select 'PACCAR CDC 522720005', 'PACCAR Financial', 'SDD5J27', 1060578.00, 60, 1.09, '2023-12-01', 'ATIVO', 'Contrato 522720005. CDC Veículos (tabela Price), contrato de 01/11/2023, convênio DAF Somafertil Rio Verde. Entrada R$ 84.500,00; financiado R$ 775.484,31 com IOF e TAC. Caminhão DAF SDD5J27. Parcelas 1 a 37 importadas como pagas, com data de pagamento = vencimento. Conferir: pagamento de R$ 17.676,30 em 02/05/2024 (parcela 7) foi estornado e refeito em 05/06/2024; verificar se o valor voltou para a conta. Saldo para quitação: simulação da PACCAR para 03/12/2026 (vencida; pedir valor atualizado).', 'Importação', 358145.05, '2026-12-03'
+  where not exists (select 1 from endividamento where credor ilike 'paccar%' and regexp_replace(coalesce(observacao,''),'[^0-9]','','g') like '%522720005%')
   returning id
 )
 insert into endividamento_parcelas (divida_id, numero, valor, vencimento, pagamento, status)
@@ -218,8 +439,6 @@ from h, (values
   (59,17676.30,'2028-10-01',null,'A_PAGAR'),
   (60,17676.30,'2028-11-01',null,'A_PAGAR')
 ) as v(numero, valor, venc, pag, st);
-
-update endividamento set saldo_quitacao = 358145.05, data_quitacao = '2026-12-03' where descricao = 'PACCAR CDC 522720005' and saldo_quitacao is null;
 
 with h as (
   insert into endividamento (descricao, credor, placa, valor_total, qtd_parcelas, taxa_juros, data_inicio, status, observacao, lancador, saldo_quitacao, data_quitacao)
