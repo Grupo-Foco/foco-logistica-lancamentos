@@ -49,10 +49,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--verde-light);} textar
 .btn-primary{background:var(--verde-light);color:#fff;} .btn-primary:hover{background:var(--verde-mid);}
 .btn-ghost{background:transparent;color:var(--cinza);border:1.5px solid var(--cinza-light);} .btn-ghost:hover{background:var(--creme-dark);}
 .btn-sm{padding:6px 11px;font-size:12px;border-radius:7px;} .btn-danger{background:var(--erro);color:#fff;} .btn-marrom{background:var(--marrom);color:#fff;}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:18px;}
-.kpi{background:var(--branco);border-radius:var(--radius);box-shadow:var(--shadow);padding:15px 18px;}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:18px;}
+.kpi{background:var(--branco);border-radius:var(--radius);box-shadow:var(--shadow);padding:15px 18px;min-width:0;}
 .kpi .l{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--cinza);}
-.kpi .v{font-family:'Syne',sans-serif;font-weight:800;font-size:22px;color:var(--verde);margin-top:4px;}
+.kpi .v{font-family:'DM Sans','Syne',sans-serif;font-weight:600;font-size:clamp(16px,1.45vw,21px);letter-spacing:-.01em;white-space:nowrap;color:var(--verde);margin-top:6px;font-variant-numeric:tabular-nums;}
 .kpi.amber .v{color:var(--amber);} .kpi.green .v{color:var(--sucesso);}
 .toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:18px;} .toolbar .field{flex:1;min-width:140px;}
 .div{background:var(--branco);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px;overflow:hidden;}
@@ -62,7 +62,16 @@ input:focus,select:focus,textarea:focus{border-color:var(--verde-light);} textar
 .div-val{margin-left:auto;text-align:right;} .div-val .vt{font-family:'Syne',sans-serif;font-weight:800;font-size:18px;color:var(--verde);} .div-val .vs{font-size:11px;color:var(--cinza);font-family:'DM Mono',monospace;} .div-val .vq{font-size:12px;color:var(--marrom-dark,#5a4030);font-family:'DM Mono',monospace;font-weight:700;margin-top:2px;}
 .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;font-family:'DM Mono',monospace;}
 .badge.ativo{background:var(--amber-bg);color:var(--amber);} .badge.quitado{background:#dcecdf;color:var(--sucesso);}
-.div-body{padding:8px 20px 16px;}
+.div-body{padding:8px 20px 16px;border-top:1px solid var(--creme-dark);}
+.div.fechada .div-top{border-bottom:none;}
+.div-top{cursor:pointer;} .div-top:hover{background:#fbfaf5;}
+.div-main{flex:1;min-width:220px;}
+.div-prox{font-size:12.5px;color:var(--cinza);text-align:right;min-width:150px;line-height:1.35;}
+.div-prox b{display:block;color:var(--verde-dark,#27401f);font-family:'DM Mono',monospace;font-size:13px;}
+.div-prox.venc b{color:var(--erro);}
+.div-val{min-width:170px;} .div-val .vt{font-family:'DM Sans',sans-serif;font-weight:600;font-size:17px;font-variant-numeric:tabular-nums;}
+.div-chev{color:var(--cinza);font-size:14px;width:16px;text-align:center;transition:transform .15s;} .div.aberta .div-chev{transform:rotate(180deg);}
+.div{margin-bottom:8px;}
 .ptable{width:100%;border-collapse:collapse;} .ptable th{text-align:left;font-family:'DM Mono',monospace;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--cinza);padding:8px 6px;}
 .ptable td{padding:8px 6px;border-top:1px solid var(--creme-dark);font-size:13.5px;}
 .pmoney{font-family:'DM Mono',monospace;text-align:right;} .pst{font-family:'DM Mono',monospace;font-size:11px;font-weight:700;} .pst.ap{color:var(--amber);} .pst.pg{color:var(--sucesso);}
@@ -253,6 +262,8 @@ function colQuitacao(){ return dividasBD.some(d=>Object.prototype.hasOwnProperty
 function saldoAPagar(id){ return parcelasDe(id).filter(p=>p.status==='A_PAGAR').reduce((s,p)=>s+(+p.valor||0),0); }
 function saldoQuitacao(d){ if(d.status==='QUITADO') return 0; return d.saldo_quitacao!=null&&d.saldo_quitacao!==''?+d.saldo_quitacao:saldoAPagar(d.id); }
 const pagasAbertas=new Set();
+const divAbertas=new Set();
+function toggleDiv(id){ divAbertas.has(id)?divAbertas.delete(id):divAbertas.add(id); renderLista(); }
 function togglePagas(id){ pagasAbertas.has(id)?pagasAbertas.delete(id):pagasAbertas.add(id); renderLista(); }
 
 async function salvar(){
@@ -335,15 +346,21 @@ function renderLista(){
           ? `<button class="btn btn-sm btn-primary" onclick="abrirBaixa(${p.id})">Baixar</button>`
           : `${p.comprovante?`<a href="${publicUrl(p.comprovante)}" target="_blank" class="mono" style="color:var(--verde-light);font-size:11px;text-decoration:none;margin-right:8px">📎</a>`:''}<button class="btn btn-sm btn-ghost" onclick="estornar(${p.id})">Estornar</button>`}</td>
     </tr>`).join('');
-    return `<div class="div">
-      <div class="div-top">
+    const aberta=divAbertas.has(d.id);
+    const prox=ps.filter(p=>p.status==='A_PAGAR').sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento)))[0];
+    const vencida=prox&&String(prox.vencimento)<new Date().toISOString().slice(0,10);
+    const faltam=ps.length-pagas;
+    return `<div class="div ${aberta?'aberta':'fechada'}">
+      <div class="div-top" onclick="toggleDiv(${d.id})" title="${aberta?'fechar':'abrir as parcelas'}">
         <span class="div-cod">#${d.id}</span>
-        <div><div class="div-desc">${esc(d.descricao||'—')}</div>
-          <div class="div-sub">${d.credor?esc(d.credor):''}${d.placa?' · '+esc(d.placa):''}${d.taxa_juros?' · '+d.taxa_juros+'% a.m.':''} · ${pagas}/${ps.length} pagas</div></div>
+        <div class="div-main"><div class="div-desc">${esc(d.descricao||'—')}</div>
+          <div class="div-sub">${d.credor?esc(d.credor):''}${d.placa?' · <b>'+esc(d.placa)+'</b>':''}${d.taxa_juros?' · '+String(+d.taxa_juros).replace('.',',')+'% a.m.':''} · ${pagas}/${ps.length} pagas${faltam?' · faltam '+faltam:''}</div></div>
+        ${prox?`<div class="div-prox ${vencida?'venc':''}">${vencida?'vencida':'próxima'} ${fdate(prox.vencimento)}<b>${money(prox.valor)}</b></div>`:''}
         <span class="badge ${stCls}">${stLbl}</span>
-        <div class="div-val"><div class="vt">${money(d.valor_total)}</div><div class="vs">pago ${money(pago)}</div>${d.status!=='QUITADO'?`<div class="vs">a pagar ${money(saldoAPagar(d.id))}</div>${d.saldo_quitacao!=null&&d.saldo_quitacao!==''?`<div class="vq">quitação ${money(d.saldo_quitacao)}${d.data_quitacao?' em '+fdate(d.data_quitacao):''}</div>`:''}`:''}</div>
+        <div class="div-val">${d.status!=='QUITADO'?`<div class="vt">${money(saldoAPagar(d.id))}</div><div class="vs">a pagar · contratado ${money(d.valor_total)}</div>${d.saldo_quitacao!=null&&d.saldo_quitacao!==''?`<div class="vq">quitação ${money(d.saldo_quitacao)}${d.data_quitacao?' em '+fdate(d.data_quitacao):''}</div>`:''}`:`<div class="vt">${money(d.valor_total)}</div><div class="vs">pago ${money(pago)}</div>`}</div>
+        <span class="div-chev">▾</span>
       </div>
-      <div class="div-body">
+      ${aberta?`<div class="div-body">
         ${pagas?`<button class="btn btn-sm btn-ghost" style="margin-bottom:8px" onclick="togglePagas(${d.id})">${mostraPagas?'▴ esconder':'▾ ver'} ${pagas} parcela(s) paga(s)</button>`:''}
         ${d.observacao?`<div class="div-sub" style="margin:0 0 10px;white-space:pre-wrap">${esc(d.observacao)}</div>`:''}
         <table class="ptable"><thead><tr><th>Parcela</th><th>Vencimento</th><th>Valor</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>
@@ -353,7 +370,7 @@ function renderLista(){
           ${d.status!=='QUITADO'?`<button class="btn btn-sm btn-marrom" onclick="setStatus(${d.id},'QUITADO')">Marcar quitada</button>`:`<button class="btn btn-sm btn-ghost" onclick="setStatus(${d.id},'ATIVO')">Reabrir</button>`}
           ${canDel?`<button class="btn btn-sm btn-danger" onclick="excluir(${d.id})">Excluir</button>`:''}
         </div>
-      </div>
+      </div>`:''}
     </div>`;
   }).join('');
 }
