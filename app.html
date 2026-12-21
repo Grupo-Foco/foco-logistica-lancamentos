@@ -1649,8 +1649,36 @@ async function pdfLinhasPorPosicao(file){
   return paginas.join('\n');
 }
 
+/* NFS-e (DANFSe padrão nacional): o nome vem na linha após "Nome / Nome Empresarial" do bloco PRESTADOR,
+   seguido na mesma linha pelo Município/UF — corta no fim da razão social. */
+function ehNFSe(t){ return /DANFS-?e|NFS-e|PRESTADOR\s*\/\s*FORNECEDOR/i.test(t); }
+function nfseCortaNome(l){
+  l=String(l||'').replace(/\s+/g,' ').trim(); var m;
+  if(m=l.match(/^(.*?\b(?:LTDA|EIRELI|EPP|ME|S\/?A|S\.A\.?)\b\.?)/i)) return m[1].trim();
+  var w=l.split(' '), out=[];
+  for(var i=0;i<w.length;i++){ if(/[a-zà-ú]/.test(w[i]) || /^\/$/.test(w[i]) || /^\d{5,}/.test(w[i])) break; out.push(w[i]); }
+  return out.join(' ').replace(/[\s\/-]+$/,'').trim();
+}
+function nfseEmitente(t){
+  var lines=t.split('\n').map(function(l){return l.trim();});
+  var ini=lines.findIndex(function(l){return /PRESTADOR/i.test(l);}); if(ini<0) ini=0;
+  for(var i=ini;i<Math.min(ini+8,lines.length);i++){
+    if(/Nome\s*\/?\s*Nome Empresarial|Raz[ãa]o Social/i.test(lines[i])){
+      var resto=lines[i].replace(/^.*?(?:Nome\s*\/?\s*Nome Empresarial|Raz[ãa]o Social)\s*[:\-]?\s*/i,'');
+      var cand=nfseCortaNome(resto.replace(/Munic[íi]pio.*$/i,'')); if(cand.length>=4) return cand;
+      for(var j=i+1;j<Math.min(i+3,lines.length);j++){ var c=nfseCortaNome(lines[j]); if(c.length>=4 && !/^(Endere|Munic|E-?mail)/i.test(c)) return c; }
+    }
+    if(/TOMADOR/i.test(lines[i]) && i>ini) break;
+  }
+  return '';
+}
+function nfseDescricao(t){
+  var m=t.match(/Descri[çc][ãa]o do Servi[çc]o\s*\n([\s\S]*?)(?:\n\s*\n|\nTRIBUTA[ÇC][ÃA]O)/i); if(!m) return '';
+  return m[1].replace(/\s*Val(?:or)? Aprox[\s\S]*$/i,'').replace(/\s+/g,' ').trim().slice(0,240);
+}
 function nfEmitente(t){
   var lines=t.split('\n'), m;
+  if(ehNFSe(t)){ var ns=nfseEmitente(t); if(ns) return ns; }
   if(m=t.match(/RECEBEMOS DE\s+(.+?)\s+OS PRODUTOS/i)) return m[1].split(/\s*,|\s+CPF|\s+CNPJ/i)[0].replace(/\s+/g,' ').trim();
   var LABELS=/^(DANFE|DOCUMENTO AUXILIAR|NOTA FISCAL|CONTROLE DO FISCO|CHAVE DE ACESSO|NATUREZA|PROTOCOLO|N[º°\.]|S[ÉE]RIE|FOLHA|ENTRADA|SA[ÍI]DA|RECEBEMOS|DATA|EMISS|IDENTIFICA|INSCRI|DESTINAT|REMETENTE|VENDEDOR|SAC\b|www\.|FONE)/i;
   var ENDER=/^(AV |AVENIDA|R |RUA|ROD|RODOVIA|PR[AÇ]|TRAV|FAZ|QD|LT|BR[- ]|ESTR)/i;
@@ -1664,6 +1692,8 @@ function nfEmitente(t){
 function nfNumeroPorChave(t, cnpj){
   var cn=(cnpj||'').replace(/\D/g,''); if(cn.length!==14) return '';
   var runs=t.match(/(?:\d[\s.]*){40,}/g)||[];
+  /* chave NFS-e nacional (50 díg.): cMun(7)+amb(1)+tpInsc(1)+CNPJ(14)+nNFSe(13)+AAMM(4)+cód(9)+DV(1) */
+  for(var q=0;q<runs.length;q++){ var dn=runs[q].replace(/\D/g,''); if(dn.length===50 && dn.slice(9,23)===cn){ return String(parseInt(dn.slice(23,36),10)); } }
   for(var k=0;k<runs.length;k++){ var d=runs[k].replace(/\D/g,''); var i=d.indexOf(cn); if(i>=0 && d.length>=i+28){ var nnf=d.slice(i+19,i+28); if(/^\d{9}$/.test(nnf)) return String(parseInt(nnf,10)); } }
   return '';
 }
@@ -1687,10 +1717,17 @@ function nfParse(t){
   o.forn = nfEmitente(t);
   if(m=t.match(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})\b/)) o.cnpj=m[1];
   o.ndoc = nfNumeroPorChave(t, o.cnpj);
+  if(!o.ndoc && (m=t.match(/N[ÚU]MERO DA NFS-?e[^\n]*\n\s*(\d{1,9})\b/i))) o.ndoc=String(parseInt(m[1],10));
   if(!o.ndoc && (m=t.match(/N[º°.]\s*([\d][\d.]{3,})/))) o.ndoc=String(parseInt(m[1].replace(/\D/g,''),10));
   if(m=t.match(/EMISS[ÃA]O[^\d]*(\d{2})[\/.](\d{2})[\/.](\d{4})/i)) o.ddoc=m[1]+'/'+m[2]+'/'+m[3];
   else if(m=t.match(/\b(\d{2})[\/.](\d{2})[\/.](\d{4})\b/)) o.ddoc=m[1]+'/'+m[2]+'/'+m[3];
   o.hist=nfResumoProdutos(t);
+  if(ehNFSe(t)){
+    o.nfse=true;
+    if(!o.hist) o.hist=nfseDescricao(t);
+    if(m=t.match(/EMISS[ÃA]O DA NFS-?e[^\n]*\n[^\n]*?(\d{2})\/(\d{2})\/(\d{4})\s+\d{2}:\d{2}/i)) o.ddoc=m[1]+'/'+m[2]+'/'+m[3];
+    if(m=t.match(/placa[:\s]+([A-Z]{3})-?(\d[A-Z0-9]\d{2})\b/i)) o.placa=(m[1]+m[2]).toUpperCase();
+  }
   return o;
 }
 
@@ -1729,7 +1766,8 @@ async function autoLerNf(files){
     if(nf.cnpj) setCampoDoc('f_cnpj', nf.cnpj, 'nf');
     if(nf.ndoc) setCampoDoc('f_documento', nf.ndoc, 'nf');
     if(nf.ddoc) setCampoDoc('f_data_doc', brToISO(nf.ddoc), 'nf');
-    if(nf.hist && !viaOCR) setCampoDoc('f_historico', nf.hist, 'nf');
+    if(nf.hist && (!viaOCR || nf.nfse)) setCampoDoc('f_historico', nf.hist, 'nf');
+    if(nf.placa && !$('f_placa').value && caminhoesBD.some(function(c){ return (c.placa||'').toUpperCase().replace(/\W/g,'')===nf.placa; })) setCampoDoc('f_placa', nf.placa, 'nf');
     _docLido=true; marcarCamposDoc();
     toast(viaOCR ? '🧾 Nota escaneada lida (OCR) — confira os campos; histórico manual.' : '🧾 Nota lida — confira os campos destacados.');
   }catch(e){}
