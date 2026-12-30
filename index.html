@@ -4,6 +4,26 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FOCO logística — Acesso</title>
+<script>
+/* Anti-flash do SSO: se houver sessão ativa do Central, esconde o login na hora
+   e mostra "Entrando…". Revelado de volta só se o SSO falhar (_ssoReveal). */
+(function(){try{
+  var raw=localStorage.getItem('cf_sessao'); if(!raw) return;
+  var s=JSON.parse(raw); if(!s||!s.user||!s.user.email) return;
+  if(s.expira && Date.now()>s.expira) return;
+  if(!/^\d{11}@operador\.foco$/i.test(s.user.email)) return;
+  window.__ssoPend=true;
+  var st=document.createElement('style'); st.id='sso-hide';
+  st.textContent='body>*{visibility:hidden!important}#sso-splash{visibility:visible!important}';
+  (document.head||document.documentElement).appendChild(st);
+  function splash(){ if(document.getElementById('sso-splash'))return;
+    var d=document.createElement('div'); d.id='sso-splash'; d.textContent='Entrando…';
+    d.style.cssText='position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#27401f;color:#fff;font:600 16px -apple-system,BlinkMacSystemFont,sans-serif;z-index:2147483647';
+    document.body.appendChild(d);
+  }
+  if(document.body) splash(); else document.addEventListener('DOMContentLoaded',splash);
+}catch(e){}})();
+</script>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -100,26 +120,33 @@ function showErr(msg){ const e=document.getElementById('err'); e.textContent=msg
 if(sessionStorage.getItem('gf_user')){ window.location.href = 'app.html'; }
 else { tentarSSO(); }
 
+// revela o login de volta quando o SSO não se aplica / falha
+function _ssoReveal(){
+  window.__ssoPend=false;
+  var h=document.getElementById('sso-hide'); if(h) h.remove();
+  var sp=document.getElementById('sso-splash'); if(sp) sp.remove();
+}
+
 /* SSO: se houver sessão ativa do Central FOCO (mesmo domínio), entra direto
-   pela CPF — sem token cruzado. Qualquer falha cai no login normal. */
+   pela CPF — sem token cruzado. Qualquer falha revela o login normal. */
 async function tentarSSO(){
   try{
-    var raw = localStorage.getItem('cf_sessao'); if(!raw) return;
+    var raw = localStorage.getItem('cf_sessao'); if(!raw) return _ssoReveal();
     var s = JSON.parse(raw);
-    if(!s || !s.user || !s.user.email) return;
-    if(s.expira && Date.now() > s.expira) return;            // sessão do Central expirada
+    if(!s || !s.user || !s.user.email) return _ssoReveal();
+    if(s.expira && Date.now() > s.expira) return _ssoReveal();   // sessão do Central expirada
     var m = String(s.user.email).match(/^(\d{11})@operador\.foco$/i);
-    if(!m) return;                                           // só usuários por CPF
+    if(!m) return _ssoReveal();                                  // só usuários por CPF
     var rows = await sb('usuarios?cpf=eq.'+encodeURIComponent(m[1])+'&select=*');
     var u = rows && rows[0];
-    if(!u || u.ativo === false) return;                     // sem usuário aqui → login normal
+    if(!u || u.ativo === false) return _ssoReveal();            // sem usuário aqui → login normal
     sessionStorage.setItem('gf_user',  u.login);
     sessionStorage.setItem('gf_nome',  u.nome || u.login);
     sessionStorage.setItem('gf_role',  u.role || 'funcionario');
     sessionStorage.setItem('gf_perms', JSON.stringify(u.perms || {}));
-    sessionStorage.setItem('cf_from', '1');                 // mantém o botão "voltar ao Central"
+    sessionStorage.setItem('cf_from', '1');                     // mantém o botão "voltar ao Central"
     window.location.href = 'app.html';
-  }catch(e){ /* silencioso: login normal continua disponível */ }
+  }catch(e){ _ssoReveal(); }
 }
 
 document.getElementById('loginForm').addEventListener('submit', async function(ev){
@@ -167,7 +194,7 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
       b.href='https://grupo-foco.github.io/central-foco/';
       b.setAttribute('aria-label','Voltar ao Central FOCO');
       b.innerHTML='&#8592;&nbsp;Central';
-      b.style.cssText='position:fixed;left:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:2147483000;background:#386523;color:#fff;font:600 13px/1 -apple-system,BlinkMacSystemFont,sans-serif;padding:9px 14px;border-radius:22px;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.25);display:inline-flex;align-items:center';
+      b.style.cssText='position:fixed;left:12px;top:calc(14px + env(safe-area-inset-top,0px));z-index:2147483000;background:#386523;color:#fff;font:600 13px/1 -apple-system,BlinkMacSystemFont,sans-serif;padding:9px 14px;border-radius:22px;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.25);display:inline-flex;align-items:center';
       document.body.appendChild(b);
     }
     if(document.body) add(); else document.addEventListener('DOMContentLoaded', add);
