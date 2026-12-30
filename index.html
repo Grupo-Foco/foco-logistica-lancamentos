@@ -97,7 +97,30 @@ async function sb(path, opts={}) {
 function showErr(msg){ const e=document.getElementById('err'); e.textContent=msg; e.classList.add('show'); }
 
 // se já estiver logado, vai direto pro sistema
-if(sessionStorage.getItem('gf_user')) window.location.href = 'app.html';
+if(sessionStorage.getItem('gf_user')){ window.location.href = 'app.html'; }
+else { tentarSSO(); }
+
+/* SSO: se houver sessão ativa do Central FOCO (mesmo domínio), entra direto
+   pela CPF — sem token cruzado. Qualquer falha cai no login normal. */
+async function tentarSSO(){
+  try{
+    var raw = localStorage.getItem('cf_sessao'); if(!raw) return;
+    var s = JSON.parse(raw);
+    if(!s || !s.user || !s.user.email) return;
+    if(s.expira && Date.now() > s.expira) return;            // sessão do Central expirada
+    var m = String(s.user.email).match(/^(\d{11})@operador\.foco$/i);
+    if(!m) return;                                           // só usuários por CPF
+    var rows = await sb('usuarios?cpf=eq.'+encodeURIComponent(m[1])+'&select=*');
+    var u = rows && rows[0];
+    if(!u || u.ativo === false) return;                     // sem usuário aqui → login normal
+    sessionStorage.setItem('gf_user',  u.login);
+    sessionStorage.setItem('gf_nome',  u.nome || u.login);
+    sessionStorage.setItem('gf_role',  u.role || 'funcionario');
+    sessionStorage.setItem('gf_perms', JSON.stringify(u.perms || {}));
+    sessionStorage.setItem('cf_from', '1');                 // mantém o botão "voltar ao Central"
+    window.location.href = 'app.html';
+  }catch(e){ /* silencioso: login normal continua disponível */ }
+}
 
 document.getElementById('loginForm').addEventListener('submit', async function(ev){
   ev.preventDefault();
