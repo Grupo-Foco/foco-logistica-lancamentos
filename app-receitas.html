@@ -392,9 +392,9 @@ function sair(){ sessionStorage.clear(); if(localStorage.getItem('cf_sessao')){ 
 if(currentRole!=='gestor' && currentPerms.receitas_bloqueado===true){ alert('Sem acesso à área de Receitas.'); location.href='app.html'; }
 (function(){
   document.getElementById('userBadge').textContent=currentNome;
-  if(currentRole==='gestor') document.getElementById('btn-comiss').style.display='';
-  if(hasPerm('endividamento')) document.getElementById('btn-endiv').style.display='';
-  if(hasPerm('configuracoes')) document.getElementById('btn-config').style.display='';
+  if(currentRole==='gestor') (document.getElementById('btn-comiss')||{style:{}}).style.display='';
+  if(hasPerm('endividamento')) (document.getElementById('btn-endiv')||{style:{}}).style.display='';
+  if(hasPerm('configuracoes')) (document.getElementById('btn-config')||{style:{}}).style.display='';
 })();
 
 /* ===================== REST ===================== */

@@ -214,8 +214,8 @@ function hasPerm(p){ return currentRole==='gestor'||currentPerms[p]===true; }
 function sair(){ sessionStorage.clear(); if(localStorage.getItem('cf_sessao')){ try{localStorage.removeItem('cf_sessao');sessionStorage.removeItem('cf_from');sessionStorage.removeItem('cf_solo');}catch(e){} location.href='https://grupo-foco.github.io/central-foco/'; return; } location.href='index.html'; }
 if(!hasPerm('endividamento')){ alert('Sem acesso à área de Endividamento.'); location.href='app.html'; }
 (function(){ document.getElementById('userBadge').textContent=currentNome;
-  if(!(currentRole!=='gestor'&&currentPerms.receitas_bloqueado===true)) document.getElementById('btn-receitas').style.display='';
-  if(hasPerm('configuracoes')) document.getElementById('btn-config').style.display=''; })();
+  if(!(currentRole!=='gestor'&&currentPerms.receitas_bloqueado===true)) (document.getElementById('btn-receitas')||{style:{}}).style.display='';
+  if(hasPerm('configuracoes')) (document.getElementById('btn-config')||{style:{}}).style.display=''; })();
 
 async function sb(path,opts={}){
   const r=await fetch(`${SB_URL}/rest/v1/${path}`,{...opts,headers:{'apikey':SB_KEY,'Authorization':`Bearer ${SB_KEY}`,'Content-Type':'application/json','Prefer':opts.prefer||'return=representation',...(opts.headers||{})}});
