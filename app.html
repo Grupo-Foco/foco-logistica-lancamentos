@@ -657,12 +657,12 @@ function contaOptions(sel){ return ['<option value="">Selecionar…</option>'].c
   document.getElementById('userBadge').textContent = currentNome;
   // Receitas: visível salvo bloqueio explícito
   if(!(currentRole!=='gestor' && currentPerms.receitas_bloqueado===true))
-    { var cr=$('card-receitas'); if(cr) cr.style.display=''; }
-  if(hasPerm('endividamento')){ var ce=$('card-endiv'); if(ce) ce.style.display=''; }
-  if(hasPerm('configuracoes')){ var cfg=$('card-config'); if(cfg) cfg.style.display=''; }
-  if(currentRole==='gestor'){ var cm=$('card-comiss'); if(cm) cm.style.display=''; }
-  if(currentRole==='gestor'){ var cn=$('card-concil'); if(cn) cn.style.display=''; }
-  if(!hasPerm('exportar')){ var crel=$('card-relatorios'); if(crel) crel.style.display='none'; }
+    { var cr=document.getElementById('card-receitas'); if(cr) cr.style.display=''; }
+  if(hasPerm('endividamento')){ var ce=document.getElementById('card-endiv'); if(ce) ce.style.display=''; }
+  if(hasPerm('configuracoes')){ var cfg=document.getElementById('card-config'); if(cfg) cfg.style.display=''; }
+  if(currentRole==='gestor'){ var cm=document.getElementById('card-comiss'); if(cm) cm.style.display=''; }
+  if(currentRole==='gestor'){ var cn=document.getElementById('card-concil'); if(cn) cn.style.display=''; }
+  if(!hasPerm('exportar')){ var crel=document.getElementById('card-relatorios'); if(crel) crel.style.display='none'; }
   const fc=document.getElementById('f_conta'); if(fc) fc.innerHTML=contaOptions('');
 })();
 
