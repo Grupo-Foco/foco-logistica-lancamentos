@@ -126,8 +126,10 @@ tbody td{padding:11px 10px;border-bottom:1px solid var(--creme-dark);font-size:1
 <div class="toast" id="toast"></div>
 
 <script>
-const SB_URL='https://kafucdhwbgpdwefkxlta.supabase.co';
-const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImthZnVjZGh3YmdwZHdlZmt4bHRhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1OTE2NjgsImV4cCI6MjA5ODE2NzY2OH0.m8PZZf844Gn5xteopsA0s5nRlcS-HEKgzsVNMoWqLog';
+const SB_URL = 'https://zdckrfthpfpnzcxzaghd.supabase.co';
+const SB_KEY = 'sb_publishable_MQqBTOljjCVtOI3bamIKsg_4fXfRVuj';
+/* LOGISTICA_SCHEMA_SHIM: injeta o schema 'logistica' em toda chamada PostgREST */
+if(!window.__logShim){window.__logShim=true;(function(){var _f=window.fetch;window.fetch=function(u,o){try{var url=(typeof u==='string'?u:(u&&u.url))||'';if(url.indexOf('/rest/v1/')>-1){o=Object.assign({},o);var h=new Headers((o&&o.headers)||{});if(!h.has('Accept-Profile'))h.set('Accept-Profile','logistica');if(!h.has('Content-Profile'))h.set('Content-Profile','logistica');o.headers=h;}}catch(e){}return _f.call(this,u,o);};})();}
 const currentUser=sessionStorage.getItem('gf_user');
 const currentNome=sessionStorage.getItem('gf_nome')||currentUser;
 const currentRole=sessionStorage.getItem('gf_role')||'funcionario';
