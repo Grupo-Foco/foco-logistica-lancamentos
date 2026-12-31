@@ -298,9 +298,14 @@ td:last-child{white-space:nowrap;}
 
 <!-- ===================== HOME ===================== -->
 <style>
-  .hm-wrap{max-width:1080px;margin:0 auto;padding:30px 18px 64px}
+  .hm-wrap{max-width:1280px;margin:0 auto;padding:34px 18px 64px}
   .hm-grade{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-  @media(min-width:860px){.hm-grade{grid-template-columns:repeat(5,1fr);gap:18px}}
+  @media(min-width:860px){
+    .hm-grade{grid-template-columns:repeat(5,1fr);gap:22px}
+    .hm-card{padding:38px 16px;gap:18px}
+    .hm-ic{width:88px;height:88px;border-radius:22px;font-size:42px}
+    .hm-nome{font-size:16px}
+  }
   .hm-card{position:relative;background:var(--branco);border:1px solid var(--cinza-light);border-radius:var(--radius);padding:22px 10px;display:flex;flex-direction:column;align-items:center;gap:12px;cursor:pointer;text-align:center;box-shadow:var(--shadow);transition:transform .15s,box-shadow .15s,border-color .15s;animation:hm-in .45s cubic-bezier(.2,.75,.3,1) backwards}
   .hm-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg);border-color:var(--verde-light)}
   .hm-card:active{transform:translateY(-1px)}

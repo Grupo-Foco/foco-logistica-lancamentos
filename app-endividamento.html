@@ -104,12 +104,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--verde-light);} textar
   </nav>
   <div class="spacer"></div>
   <div class="hdr-right">
+    <button class="btn-h" onclick="location.href='app.html'" title="Voltar ao início">⌂ Início</button>
     <div class="sync"><span class="dot" id="syncDot"></span><span id="syncTxt">conectando…</span></div>
     <span class="user-badge" id="userBadge"></span>
-    <button class="nav-tab" onclick="location.href='app.html'">▣ Lançamentos</button>
-    <button class="nav-tab" onclick="location.href='app-posicionamento.html'">◎ Posicionamento</button>
-    <button class="nav-tab" id="btn-receitas" style="display:none" onclick="location.href='app-receitas.html'">$ Receitas</button>
-    <button class="btn-h" id="btn-config" style="display:none" onclick="location.href='app-config.html'">⚙ Config</button>
     <button class="btn-h" onclick="sair()">⎋ Sair</button>
   </div>
 </header>
@@ -214,7 +211,7 @@ const currentRole=sessionStorage.getItem('gf_role')||'funcionario';
 let currentPerms={}; try{currentPerms=JSON.parse(sessionStorage.getItem('gf_perms')||'{}');}catch(e){}
 if(!currentUser) location.href='index.html';
 function hasPerm(p){ return currentRole==='gestor'||currentPerms[p]===true; }
-function sair(){ sessionStorage.clear(); location.href='index.html'; }
+function sair(){ sessionStorage.clear(); if(localStorage.getItem('cf_sessao')){ try{localStorage.removeItem('cf_sessao');sessionStorage.removeItem('cf_from');sessionStorage.removeItem('cf_solo');}catch(e){} location.href='https://grupo-foco.github.io/central-foco/'; return; } location.href='index.html'; }
 if(!hasPerm('endividamento')){ alert('Sem acesso à área de Endividamento.'); location.href='app.html'; }
 (function(){ document.getElementById('userBadge').textContent=currentNome;
   if(!(currentRole!=='gestor'&&currentPerms.receitas_bloqueado===true)) document.getElementById('btn-receitas').style.display='';
